@@ -32,7 +32,7 @@ function tellPhone(now) {
   if (look !== toldLook) phone.look(toldLook = look);
   if (!cur || (!playing && !told)) return; // пока ничего не играло, шторка не нужна
   const t = cur.track, key = t.id + playing;
-  if (now || key !== told) { told = key; phone.state(JSON.stringify({title: t.title, artist: t.artist, art: t.art, playing, pos: Math.round((el().currentTime || 0) * 1000), len: t.duration * 1000})); }
+  if (now || key !== told) { told = key; phone.state(JSON.stringify({title: t.title, artist: t.artist, art: t.art, mirrors: t.mirrors || "", playing, pos: Math.round((el().currentTime || 0) * 1000), len: t.duration * 1000})); }
 }
 // Кнопка «Назад» на телефоне. false: возвращаться некуда, приложение сворачивается
 function goBack() {

@@ -106,7 +106,10 @@ public class MusicService extends Service {
         if (!picture.equals(art)) {
             art = picture;
             cover = null;
-            if (art.startsWith("https://")) new Thread(() -> loadCover(picture)).start();
+            if (art.startsWith("https://")) {
+                String[] hosts = s.optString("mirrors").trim().split("\\s+");
+                new Thread(() -> loadCover(picture, hosts)).start();
+            }
         }
         session.setPlaybackState(new PlaybackState.Builder()
                 .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_STOP
@@ -148,25 +151,34 @@ public class MusicService extends Service {
         return new Notification.Action.Builder(Icon.createWithResource(this, icon), text, press).build();
     }
 
-    private void loadCover(String from) {
-        try {
-            HttpURLConnection http = (HttpURLConnection) new URL(from).openConnection();
-            http.setConnectTimeout(8000);
-            http.setReadTimeout(8000);
-            try (InputStream in = http.getInputStream()) {
-                Bitmap picture = BitmapFactory.decodeStream(in);
-                main.post(() -> {
-                    if (session != null && from.equals(art)) {
-                        cover = picture;
-                        describe();
-                    }
-                });
-            } finally {
-                http.disconnect();
+    /** Серверы обложек часто не отвечают, поэтому по очереди пробуем и запасные. */
+    private void loadCover(String from, String[] hosts) {
+        for (int i = -1; i < hosts.length; i++) {
+            try {
+                URL url = new URL(from);
+                if (i >= 0) {
+                    if (!hosts[i].startsWith("https://")) continue;
+                    url = new URL(new URL(hosts[i]), url.getFile());
+                }
+                HttpURLConnection http = (HttpURLConnection) url.openConnection();
+                http.setConnectTimeout(4000);
+                http.setReadTimeout(4000);
+                try (InputStream in = http.getInputStream()) {
+                    Bitmap picture = BitmapFactory.decodeStream(in);
+                    if (picture == null) continue;
+                    main.post(() -> {
+                        if (session != null && from.equals(art)) {
+                            cover = picture;
+                            describe();
+                        }
+                    });
+                    return;
+                }
+            } catch (Exception e) {
+                // этот сервер не ответил, пробуем следующий
             }
-        } catch (Exception e) {
-            Log.i("Offloop", "Обложка для шторки не загрузилась");
         }
+        Log.i("Offloop", "Обложка для шторки не загрузилась");
     }
 
     @Override public void onTaskRemoved(Intent root) { stopSelf(); } // приложение смахнули
