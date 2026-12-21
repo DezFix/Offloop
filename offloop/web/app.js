@@ -125,7 +125,7 @@ els.forEach(e => {
   e.addEventListener("playing", () => { if (e === el()) { fails = 0; tellPhone(true); } });
   e.addEventListener("error", () => { if (e === el() && e.track && playing) broken(e.error?.message || "код " + e.error?.code); else if (e !== el()) e.track = null; });
 });
-let stuckAt = -1, stuckFor = 0;
+let stuckAt = -1, stuckFor = 0, retryIn = 0, retryStep = 5;
 async function broken(why) {
   const t = cur.track, e = el(), pos = lastPos;
   console.info(`Offloop: сбой звука (${why}) на ${Math.round(pos)} с, ${t.id}`);
@@ -517,6 +517,11 @@ setInterval(() => {
   const pos = el().currentTime;
   if (playing && cur && el().track && pos === stuckAt) { if (++stuckFor >= 20) broken("завис"); } else stuckFor = 0;
   stuckAt = pos;
+  // связи не было: пробуем сами через 5, 10, 20 и дальше каждые 30 секунд
+  if (nxt) retryStep = 5;
+  if (pickError?.name === "offline" && !picking) {
+    if (++retryIn >= retryStep) { retryIn = 0; retryStep = Math.min(30, retryStep * 2); pick().then(() => { if (nxt && !fresh.length) refresh(); }); }
+  } else retryIn = 0;
   if (playing && left && !--left) { sleep = "0"; const e = el(); ramp(e, 0, 4, () => { pause(); e.gain = 1; loud(e); render(); toast("Таймер сна остановил музыку"); }); }
 }, 1000);
 addEventListener("pagehide", finish);
