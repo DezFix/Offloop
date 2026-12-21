@@ -64,6 +64,7 @@ public class MusicService extends Service {
     }
 
     private static void script(String code) {
+        Log.i("Offloop", "Команда: " + code);
         if (MainActivity.current != null) MainActivity.current.run(code);
     }
 

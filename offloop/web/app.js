@@ -214,11 +214,20 @@ function blank(t) {
 }
 const img = t => t ? `<img src="${esc(t.art || blank(t))}" data-id="${esc(t.id)}" alt="" loading="lazy">` : `<span class="noart">${ic("lib")}</span>`;
 // Обложка не открылась: пробуем запасные серверы, потом рисуем свою. Удачный адрес запоминаем
-document.addEventListener("error", e => {
-  const x = e.target, t = x.tagName === "IMG" && T.get(x.dataset.id); if (!t) return;
+function nextArt(x) {
+  const t = x.tagName === "IMG" && T.get(x.dataset.id); if (!t) return;
+  x.since = 0;
   const n = +(x.dataset.try || 0), hosts = (t.mirrors || "").split(" ").filter(Boolean); if (n > hosts.length) return;
   x.dataset.try = n + 1; x.src = n < hosts.length ? hosts[n] + new URL(t.art).pathname : blank(t);
-}, true);
+}
+document.addEventListener("error", e => nextArt(e.target), true);
+setInterval(() => { // сервер молчит дольше 4 секунд: не ждём его
+  for (const x of $$("img[data-id]")) {
+    const r = x.getBoundingClientRect();
+    if (x.complete || !r.width || r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) x.since = 0;
+    else if (!x.since) x.since = Date.now(); else if (Date.now() - x.since > 4000) nextArt(x);
+  }
+}, 1000);
 document.addEventListener("load", e => { const x = e.target, t = x.tagName === "IMG" && x.dataset.try && T.get(x.dataset.id); if (t) t.art = x.src; }, true);
 const two = (t, sub) => `<span><b class="el">${esc(t.title)}</b><span class="el m s">${esc(sub || t.artist)}</span></span>`;
 const count = p => `<span><b class="el">${esc(p.name)}</b><span class="el m s">Песен: ${p.tracks.length}</span></span>`;

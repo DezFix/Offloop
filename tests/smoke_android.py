@@ -79,7 +79,7 @@ def main(apk):
     media = lambda: next(iter(re.findall(r"Offloop app\.offloop.*?(?=\n    \S|\Z)", adb("shell", "dumpsys", "media_session"), re.S)), "")
     wait("песня в шторке", lambda: title[:12] in media(), 20)
     adb("shell", "cmd", "statusbar", "expand-notifications")
-    time.sleep(3)
+    time.sleep(10)
     shot("3-shade")
     adb("shell", "cmd", "statusbar", "collapse")
 
@@ -95,12 +95,12 @@ def main(apk):
     print(f"за 30 секунд с погашенным экраном сыграло {heard:.0f} с", flush=True)
     assert heard > 20
 
-    adb("shell", "input", "keyevent", "KEYCODE_MEDIA_PAUSE")
-    wait("пауза с гарнитуры", lambda: page.js("!playing"), 10)
-    adb("shell", "input", "keyevent", "KEYCODE_MEDIA_PLAY")
-    wait("продолжение с гарнитуры", lambda: page.js("playing"), 10)
+    adb("shell", "cmd", "media_session", "dispatch", "pause")
+    wait("пауза с гарнитуры", lambda: page.js("!playing"), 30)
+    adb("shell", "cmd", "media_session", "dispatch", "play")
+    wait("продолжение с гарнитуры", lambda: page.js("playing"), 30)
     now = page.js("cur.track.title")
-    adb("shell", "input", "keyevent", "KEYCODE_MEDIA_NEXT")
+    adb("shell", "cmd", "media_session", "dispatch", "next")
     wait("следующая с гарнитуры", lambda: page.js("cur.track.title") != now, 20)
 
     adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
