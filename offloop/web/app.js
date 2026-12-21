@@ -123,10 +123,19 @@ els.forEach(e => {
   });
   e.addEventListener("ended", () => { if (e === el() && !cur?.leaving) forward(true); });
   e.addEventListener("playing", () => { if (e === el()) { fails = 0; tellPhone(true); } });
-  e.addEventListener("error", () => { if (e === el() && e.track && playing) broken(); else if (e !== el()) e.track = null; });
+  e.addEventListener("error", () => { if (e === el() && e.track && playing) broken(e.error?.message || "код " + e.error?.code); else if (e !== el()) e.track = null; });
 });
-async function broken() {
-  const t = cur.track;
+let stuckAt = -1, stuckFor = 0;
+async function broken(why) {
+  const t = cur.track, e = el(), pos = lastPos;
+  console.info(`Offloop: сбой звука (${why}) на ${Math.round(pos)} с, ${t.id}`);
+  stuckFor = 0;
+  if (!cur.retried) { // связь могла моргнуть: продолжаем ту же песню с того же места
+    cur.retried = true;
+    e.src = source(t) + "?again"; e.currentTime = pos;
+    e.play().catch(() => {});
+    return;
+  }
   try {
     await api("POST", `tracks/${encodeURIComponent(t.id)}/check`);
     if (cur.track !== t) return;
@@ -504,6 +513,10 @@ document.addEventListener("keydown", e => {
   if (k) { e.preventDefault(); act(k, ""); }
 });
 setInterval(() => {
+  // звук завис без ошибки: ждём 20 секунд и открываем песню заново
+  const pos = el().currentTime;
+  if (playing && cur && el().track && pos === stuckAt) { if (++stuckFor >= 20) broken("завис"); } else stuckFor = 0;
+  stuckAt = pos;
   if (playing && left && !--left) { sleep = "0"; const e = el(); ramp(e, 0, 4, () => { pause(); e.gain = 1; loud(e); render(); toast("Таймер сна остановил музыку"); }); }
 }, 1000);
 addEventListener("pagehide", finish);

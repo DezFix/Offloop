@@ -78,7 +78,7 @@ def main(apk):
     title = page.js("cur.track.title")
     media = lambda: next(iter(re.findall(r"Offloop app\.offloop.*?(?=\n    \S|\Z)", adb("shell", "dumpsys", "media_session"), re.S)), "")
     wait("песня в шторке", lambda: title[:12] in media(), 20)
-    adb("shell", "cmd", "statusbar", "expand-notifications")
+    adb("shell", "input", "swipe", "540", "2", "540", "1600", "400")
     time.sleep(10)
     shot("3-shade")
     adb("shell", "cmd", "statusbar", "collapse")
@@ -89,9 +89,15 @@ def main(apk):
     wait("следующая песня готова", lambda: page.js("!!nxt"), 30)
     page.js("seek(el().duration - 25)")
     wait("следующая песня при погашенном экране", lambda: page.js("cur.track.title") != title, 60)
-    before = page.js("cur.heard")
-    time.sleep(30)
-    heard = page.js("cur.heard") - before
+    # считаем по всем песням: какая-то могла смениться
+    heard, last = 0, page.js("[cur.track.id, el().currentTime]")
+    for _ in range(15):
+        time.sleep(2)
+        spot = page.js("[cur.track.id, el().currentTime]")
+        if spot[0] != last[0]:
+            print("смена песни:", last, "->", spot, flush=True)
+        heard += max(0, spot[1] - (last[1] if spot[0] == last[0] else 0))
+        last = spot
     print(f"за 30 секунд с погашенным экраном сыграло {heard:.0f} с", flush=True)
     assert heard > 20
 
@@ -117,5 +123,7 @@ if __name__ == "__main__":
         main(sys.argv[1])
     finally:
         shot("last")
+        log = adb("logcat", "-d", check=False)
         with open("shots/log.txt", "w", encoding="utf-8") as f:
-            f.write(adb("logcat", "-d", check=False))
+            f.write(log)
+        print("\n".join(line for line in log.splitlines() if "Offloop:" in line or " Offloop " in line)[-6000:])
