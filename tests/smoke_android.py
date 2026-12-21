@@ -1,0 +1,121 @@
+"""Проверка APK на эмуляторе: музыка играет, в том числе с погашенным экраном, шторка управляет.
+
+python tests/smoke_android.py Offloop.apk
+"""
+
+import json
+import re
+import subprocess
+import sys
+import time
+import urllib.request
+
+import websocket
+
+APP = "app.offloop"
+
+
+def adb(*args, check=True):
+    return subprocess.run(["adb", *args], check=check, capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
+
+
+def shot(name):
+    with open(f"shots/{name}.png", "wb") as f:
+        f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], check=True, capture_output=True).stdout)
+
+
+def wait(what, get, seconds):
+    end = time.time() + seconds
+    while time.time() < end:
+        try:
+            if value := get():
+                print("есть:", what, flush=True)
+                return value
+        except (OSError, StopIteration, KeyError):
+            pass
+        time.sleep(1)
+    raise SystemExit(f"НЕ ДОЖДАЛИСЬ: {what}")
+
+
+class Page:
+    """Страница внутри приложения через отладку WebView."""
+
+    def __init__(self):
+        pid = adb("shell", "pidof", APP).strip()
+        adb("forward", "tcp:9222", f"localabstract:webview_devtools_remote_{pid}")
+        pages = json.load(urllib.request.urlopen("http://127.0.0.1:9222/json", timeout=5))
+        url = next(p["webSocketDebuggerUrl"] for p in pages if p["url"].startswith("http://127.0.0.1"))
+        self.ws, self.n = websocket.create_connection(url, timeout=60, suppress_origin=True), 0
+
+    def js(self, code):
+        self.n += 1
+        params = {"expression": code, "awaitPromise": True, "returnByValue": True}
+        self.ws.send(json.dumps({"id": self.n, "method": "Runtime.evaluate", "params": params}))
+        while (answer := json.loads(self.ws.recv())).get("id") != self.n:
+            pass
+        result = answer["result"]
+        if "exceptionDetails" in result:
+            raise SystemExit(f"Ошибка на странице: {result['exceptionDetails']}")
+        return result["result"].get("value")
+
+
+def main(apk):
+    adb("install", "-r", apk)
+    adb("logcat", "-c")
+    adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
+    page = wait("страница Offloop", Page, 90)
+    wait("подобранная песня", lambda: page.js("typeof nxt !== 'undefined' && nxt && nxt.track.title"), 60)
+    time.sleep(3)
+    shot("1-home")
+
+    page.js("act('wow')")
+    spot = "playing && el().currentTime"
+    wait("звук", lambda: (page.js(spot) or 0) > 2, 40)
+    page.js("view.full = true, render()")
+    time.sleep(3)
+    shot("2-player")
+
+    title = page.js("cur.track.title")
+    media = lambda: next(iter(re.findall(r"Offloop app\.offloop.*?(?=\n    \S|\Z)", adb("shell", "dumpsys", "media_session"), re.S)), "")
+    wait("песня в шторке", lambda: title[:12] in media(), 20)
+    adb("shell", "cmd", "statusbar", "expand-notifications")
+    time.sleep(3)
+    shot("3-shade")
+    adb("shell", "cmd", "statusbar", "collapse")
+
+    # погашенный экран: ставим песню почти в конец и ждём, что следующая начнётся сама
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
+    wait("следующая песня готова", lambda: page.js("!!nxt"), 30)
+    page.js("seek(el().duration - 25)")
+    wait("следующая песня при погашенном экране", lambda: page.js("cur.track.title") != title, 60)
+    before = page.js("cur.heard")
+    time.sleep(30)
+    heard = page.js("cur.heard") - before
+    print(f"за 30 секунд с погашенным экраном сыграло {heard:.0f} с", flush=True)
+    assert heard > 20
+
+    adb("shell", "input", "keyevent", "KEYCODE_MEDIA_PAUSE")
+    wait("пауза с гарнитуры", lambda: page.js("!playing"), 10)
+    adb("shell", "input", "keyevent", "KEYCODE_MEDIA_PLAY")
+    wait("продолжение с гарнитуры", lambda: page.js("playing"), 10)
+    now = page.js("cur.track.title")
+    adb("shell", "input", "keyevent", "KEYCODE_MEDIA_NEXT")
+    wait("следующая с гарнитуры", lambda: page.js("cur.track.title") != now, 20)
+
+    adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+    adb("shell", "wm", "dismiss-keyguard")
+    adb("shell", "am", "start", "-n", f"{APP}/.MainActivity")
+    time.sleep(2)
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    wait("кнопка «Назад» закрывает плеер", lambda: page.js("!view.full"), 10)
+    print("Готово")
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1])
+    finally:
+        shot("last")
+        with open("shots/log.txt", "w", encoding="utf-8") as f:
+            f.write(adb("logcat", "-d", check=False))

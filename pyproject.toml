@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "offloop"
+version = "0.1.0"
+description = "Музыкальный плеер, который удивляет и не ходит по кругу"
+readme = "README.md"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = ["flask>=3.1,<4", "waitress>=3,<4", "requests>=2.32,<3"]
+
+[project.optional-dependencies]
+desktop = ["pywebview>=6,<7"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+offloop = "offloop.__main__:main"
+
+[tool.setuptools]
+packages = ["offloop"]
+
+[tool.setuptools.package-data]
+offloop = ["web/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
