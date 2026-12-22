@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from .audius import GENRES
-from .core import TRAITS
+from .youtube import GENRES
 
 ACTIONS = ("toggle", "next", "prev", "wow", "like", "ban")
 BLOCKS = ("wow", "recent", "fresh", "pls")
@@ -16,20 +15,23 @@ CHOICES = {
     "hot": ("#ffb84d", "#5fd6a8", "#6db8ff", "#ff8fb1", "#b79cff"),
     "size": ("small", "mid", "big"),
     "first": ("home", "find", "lib"),
-    "eq": ("flat", "bass", "voice", "soft"),
+    "eq": ("flat", "bass", "voice", "soft", "rock", "pop", "dance", "classic", "own"),
+    "lang": ("auto", "ru", "en"),
+    "lowcut": (0, 40, 80, 120, 200),
+    "highcut": (0, 16000, 12000, 8000, 5000),
 }
-FLAGS = ("open", "right", "level")
-RANGES = {"fade": (0, 12), "vol": (0, 100)}
-SOURCES = ("youtube", "audius")
-LISTS = {"sources": SOURCES, "hold": TRAITS, "off": tuple(GENRES), "love": tuple(GENRES)}
+FLAGS = ("open", "right", "level", "motion", "eqon")
+RANGES = {"fade": (0, 12), "vol": (0, 100), "width": (0, 200)}
+BANDS, BAND_MAX = 10, 12  # полосы эквалайзера и предел в децибелах
+LISTS = {"off": tuple(GENRES), "love": tuple(GENRES)}
 
 
 def defaults() -> dict:
     return {
-        "power": "max", "hold": None, "open": False, "rest": 0, "after": "wow", "off": [], "love": [], "sources": ["youtube"],
-        "theme": "dark", "hot": "#ffb84d", "size": "mid", "right": True, "first": "home",
+        "power": "mid", "open": False, "rest": 0, "after": "wow", "off": [], "love": [],
+        "theme": "dark", "hot": "#ffb84d", "size": "mid", "motion": True, "right": True, "first": "home",
         "home": [[b, True] for b in BLOCKS],
-        "fade": 4, "level": True, "eq": "flat", "vol": 70,
+        "fade": 4, "level": True, "eq": "flat", "eqon": True, "bands": [0] * BANDS, "lowcut": 0, "highcut": 0, "width": 100, "lang": "auto", "vol": 70,
         "keys": {"toggle": "Space", "next": "KeyN", "prev": "KeyP", "wow": "KeyU", "like": "KeyL", "ban": "KeyX"},
     }
 
@@ -43,11 +45,9 @@ def valid(key: str, value) -> bool:
         low, high = RANGES[key]
         return isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
     if key in LISTS:
-        if key == "hold" and value is None:  # нить выбирает приложение
-            return True
-        if key == "sources" and not value:  # без источников играть нечего
-            return False
         return isinstance(value, list) and len(value) <= len(LISTS[key]) and all(v in LISTS[key] for v in value)
+    if key == "bands":
+        return isinstance(value, list) and len(value) == BANDS and all(type(v) is int and abs(v) <= BAND_MAX for v in value)
     if key == "home":
         return (
             isinstance(value, list)

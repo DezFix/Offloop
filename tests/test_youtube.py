@@ -6,9 +6,9 @@ import pytest
 
 from offloop import youtube
 from offloop.app import create_app
-from offloop.audius import Offline
+from offloop.core import FAR
 from offloop.db import Store
-from offloop.youtube import Gone, YouTube, parse, parse_lists
+from offloop.youtube import Gone, Offline, YouTube, parse, parse_lists
 
 HEAD = {"X-Offloop": "1"}
 SOUND = bytes(range(256)) * 10000  # 2,5 МБ
@@ -83,13 +83,8 @@ def tube(monkeypatch):
 @pytest.fixture
 def env(tmp_path, tube):
     store = Store(tmp_path / "t.db")
-    yield create_app(store, {"youtube": tube}, background=False).test_client(), store, tube
+    yield create_app(store, tube, background=False).test_client(), store, tube
     store.close()
-
-
-def listen(http, track, heard=190):
-    p = http.post("/api/plays", json={"track": track}, headers=HEAD).json["id"]
-    http.post(f"/api/plays/{p}/end", json={"heard": heard}, headers=HEAD)
 
 
 def test_parse_takes_only_songs():
@@ -120,24 +115,9 @@ def test_lists_survive_clips_and_include_local_sections(tube):
 def test_explore_goes_beyond_the_same_radio(tube):
     first = {t["id"] for t in tube.radio("v0")}
     assert first == {t["id"] for t in tube.radio("v0")}
-    found = {t["id"] for t in tube.explore("v0", random.Random(1))}
-    assert found > first and "yt:v0" not in found
-
-
-def test_nothing_repeats_and_songs_stay_similar(env):
-    http, store, _ = env
-    now = http.get("/api/search?q=hit").json["tracks"][0]["id"]
-    seen, near = [now], 0
-    for _ in range(60):
-        listen(http, now)
-        r = http.post("/api/next", json={"now": now}, headers=HEAD).json
-        near += "near" in r["by"]
-        if "near" in r["by"]:
-            assert r["track"]["id"] in store.near(now)
-        now = r["track"]["id"]
-        assert now not in seen
-        seen.append(now)
-    assert near > 30
+    found = tube.explore("v0", random.Random(1))
+    assert found.keys() > first and "yt:v0" not in found
+    assert found["yt:v1"][1] == 0 and all((rank < FAR) == (i in first) for i, (_, rank) in found.items())
 
 
 def test_radio_does_not_erase_genre_and_genre_is_guessed(env):
@@ -145,7 +125,7 @@ def test_radio_does_not_erase_genre_and_genre_is_guessed(env):
     store.save_tracks([parse(raw(i), "rock") for i in range(1, 6)] + [parse(raw(0))])
     store.save_tracks([parse(raw(1))])
     assert store.track("yt:v1")["genre"] == "rock"
-    store.save_near("yt:v0", [f"yt:v{i}" for i in range(1, 6)])
+    store.save_near("yt:v0", {f"yt:v{i}": i for i in range(1, 6)})
     assert store.track("yt:v0")["genre"] == "rock"
 
 
@@ -195,20 +175,3 @@ def test_only_a_closed_song_is_blamed(env, monkeypatch):
     assert http.get("/api/stream/yt:v2").status_code == 404
     assert http.post("/api/tracks/yt:v2/check", headers=HEAD).json == {"works": False}
     assert "yt:v2" not in {t.id for t in store.pool()}
-
-
-def test_offline_uses_what_is_already_found(env):
-    http, _, tube = env
-    http.get("/api/search?genre=rock")
-    tube._api.down = True
-    listen(http, "yt:v1000")
-    assert http.post("/api/next", json={"now": "yt:v1000"}, headers=HEAD).status_code == 200
-
-
-def test_sources_setting(env):
-    http, store, _ = env
-    r = http.patch("/api/settings", json={"sources": []}, headers=HEAD).json
-    assert r["ignored"] == ["sources"] and r["settings"]["sources"] == ["youtube"]
-    store.save_tracks([{**parse(raw(9)), "id": "audius:a"}])
-    assert "audius:a" not in {t.id for t in store.pool([], ["youtube"])}
-    assert "audius:a" in {t.id for t in store.pool([], ["youtube", "audius"])}

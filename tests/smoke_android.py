@@ -13,6 +13,14 @@ import urllib.request
 import websocket
 
 APP = "app.offloop"
+TONE = """(() => {
+  const rate = 8000, n = rate * 180, v = new DataView(new ArrayBuffer(44 + n)), text = (at, s) => [...s].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
+  text(0, "RIFF"); v.setUint32(4, 36 + n, true); text(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); text(36, "data"); v.setUint32(40, n, true);
+  for (let i = 0; i < n; i++) v.setUint8(44 + i, 128 + 40 * Math.sin(i * 440 * 2 * Math.PI / rate));
+  const url = URL.createObjectURL(new Blob([v], {type: "audio/wav"}));
+  source = () => url; els.forEach(drop);
+})()"""
 
 
 def adb(*args, check=True):
@@ -68,10 +76,10 @@ def main(apk):
     time.sleep(3)
     shot("1-home")
 
-    # серверам GitHub YouTube часто не отдаёт звук, поэтому дальше играем из Audius
     print("из YouTube Music:", page.js("nxt.track.artist + ' - ' + nxt.track.title"), flush=True)
-    page.js("change({sources: ['audius']}).then(() => pick()).then(() => true)")
-    wait("песня из Audius", lambda: page.js("nxt && nxt.track.id.startsWith('audius:')"), 60)
+    code = page.js("fetch(source(nxt.track), {headers: {Range: 'bytes=0-999'}}).then(r => r.status)")
+    print("звук YouTube на этом сервере:", "есть" if code == 206 else f"не отдан, код {code}", flush=True)
+    page.js(TONE)  # серверам GitHub YouTube часто не отдаёт звук: дальше вместо него три минуты тона
 
     page.js("act('wow')")
     spot = "playing && el().currentTime"

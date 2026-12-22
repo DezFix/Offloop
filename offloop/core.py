@@ -1,4 +1,4 @@
-"""Алгоритм разности: от текущей песни остаётся одна нить, остальное меняется.
+"""Алгоритм подбора: обычно похожие песни, иногда эксперимент, а вкус изучается по ходу.
 
 Здесь нет ни сети, ни Flask, ни базы, только расчёты. Описание: docs/RECOMMENDATIONS.md
 """
@@ -11,16 +11,20 @@ import re
 from dataclasses import dataclass, field
 
 DAY = 86400
-TRAITS = ("near", "mood", "tempo", "genre")  # черты, которые можно держать как нить
-FEATURES = ("mood", "tempo", "genre", "mode")  # черты самой песни, по ним считаем разницу
-TEMPO_GAP = 8  # разница в ударах в минуту, которую считаем одним темпом
-TOP = 10  # из скольких лучших песен выбираем случайную
+TOP = 8  # из скольких лучших песен выбираем случайную
 ARTIST_GAP = 8  # артист звучит не чаще раза в столько песен
 HALF_LIFE = 45 * DAY  # за это время старая реакция теряет половину веса
-MAX_SAME_THREAD = 3  # сколько раз подряд приложение само берёт одну нить
+FAR = 100  # место в списке похожих для песен, найденных через один шаг
+SESSION_GAP = 6 * 3600  # после такого перерыва начинаем от любимого, а не с того же места
 
-# вес разности, вкуса и малоизвестности для каждой силы сюрприза
-POWER = {"max": (0.60, 0.25, 0.15), "mid": (0.30, 0.55, 0.15), "min": (-0.60, 0.25, 0.15)}
+# эксперименты: как часто, сколько реакций нужно узнать до первого и сколько обычных песен между ними
+EXPERIMENT = {"min": 0.05, "mid": 0.13, "max": 0.28}
+LEARN_FIRST = 8
+CALM = 3
+
+VERSION = re.compile(
+    r"\b(remix|cover|karaoke|instrumental|sped up|slowed|nightcore|mashup|tribute|8d|live)\b|ремикс|кавер|караоке|минус", re.I
+)
 
 
 @dataclass(frozen=True)
@@ -30,11 +34,20 @@ class Track:
     artist: str
     artist_id: str = ""
     mood: str | None = None
-    tempo: float | None = None
     genre: str | None = None
-    mode: str | None = None  # major или minor
-    plays: int = 0  # сколько раз песню слушали в источнике, 0: неизвестно
-    near: frozenset[str] | None = field(default=None, compare=False)  # id похожих песен, известны только у текущей
+
+    @property
+    def who(self) -> str:
+        return self.artist_id or self.artist
+
+
+@dataclass(frozen=True)
+class Play:
+    track: Track
+    at: float
+    value: float = 0.0  # реакция: больше нуля понравилась, меньше нуля пропущена
+    auto: bool = True  # выбрало приложение, а не человек
+    by: tuple[str, ...] = ()
 
 
 @dataclass
@@ -42,50 +55,45 @@ class History:
     """Что уже звучало и как к этому отнеслись."""
 
     now: float = 0.0
-    plays: list[tuple[str, float]] = field(default_factory=list)  # (id песни, время), старые первыми
-    recent: list[Track] = field(default_factory=list)  # последние песни, старые первыми
-    taste: list[tuple[Track, float, float]] = field(default_factory=list)  # (песня, оценка, время)
-    jumps: list[tuple[tuple[str, ...], float, float]] = field(default_factory=list)  # (нити, оценка, время)
+    last: dict[str, float] = field(default_factory=dict)  # id песни и когда звучала, за всё время
+    often: dict[str, int] = field(default_factory=dict)  # сколько раз за 30 дней
+    recent: list[Play] = field(default_factory=list)  # последние прослушивания, старые первыми
+    rated: list[tuple[Track, float, float]] = field(default_factory=list)  # (песня, реакция, время)
+    tries: tuple[float, float] = (0.0, 0.0)  # удачные и неудачные эксперименты
     love: frozenset[str] = frozenset()  # жанры, выбранные при первом запуске
     artists: frozenset[str] = frozenset()  # артисты, которые уже звучали
+
+
+# похожие песни: id песни -> {id похожей: место в списке}
+Links = dict[str, dict[str, int]]
 
 
 @dataclass(frozen=True)
 class Choice:
     track: Track
-    by: tuple[str, ...]  # что осталось общим
-    released: tuple[str, ...] = ()  # какие нити пришлось отпустить
+    by: tuple[str, ...]  # near: похожая, try: эксперимент, пусто: просто новая
+    to: str | None = None  # id песни, на которую похожа
 
 
 # ---------- сравнение песен
 
 
-def tempo_gap(a: float, b: float) -> float:
-    """Разница темпов. 70 и 140 часто слышатся одинаково, поэтому сверяем и вдвое."""
-    return min(abs(a - b), abs(a - 2 * b), abs(2 * a - b))
+def closeness(rank: int) -> float:
+    """Первые в списке похожих ближе: 1, на 15-м месте 0,5, через один шаг около 0,13."""
+    return 1 / (1 + rank / 15)
 
 
-def same(a: Track, b: Track, trait: str) -> bool:
-    if trait == "near":
-        return b.id in (a.near or ())
-    x, y = getattr(a, trait), getattr(b, trait)
-    if x is None or y is None:
-        return False
-    return tempo_gap(x, y) <= TEMPO_GAP if trait == "tempo" else x == y
+LATIN = str.maketrans({
+    "а": "a", "б": "b", "в": "v", "г": "g", "ґ": "g", "д": "d", "е": "e", "ё": "e", "є": "ye", "ж": "zh", "з": "z",
+    "и": "i", "і": "i", "ї": "yi", "й": "y", "к": "k", "л": "l", "м": "m", "н": "n", "о": "o", "п": "p", "р": "r",
+    "с": "s", "т": "t", "у": "u", "ф": "f", "х": "kh", "ц": "ts", "ч": "ch", "ш": "sh", "щ": "shch", "ъ": "",
+    "ы": "y", "ь": "", "э": "e", "ю": "yu", "я": "ya",
+})
 
 
-def difference(a: Track, b: Track, hold: tuple[str, ...] = ()) -> float:
-    """Насколько песни разные по всем чертам, кроме удержанных: от 0 до 1."""
-    parts = []
-    for trait in FEATURES:
-        x, y = getattr(a, trait), getattr(b, trait)
-        if trait in hold:
-            continue
-        if x is None or y is None:  # неизвестное не считаем разницей, иначе выигрывали бы песни без данных
-            parts.append(0.0)
-            continue
-        parts.append(min(1.0, tempo_gap(x, y) / 40) if trait == "tempo" else float(x != y))
-    return sum(parts) / len(parts) if parts else 0.0
+def artist_names(track: Track) -> set[str]:
+    """Все артисты песни латиницей: «Кино» и KINO это одна группа, хотя страниц у неё две."""
+    return {re.sub(r"[\W_]+", "", name.lower().translate(LATIN)) or name for name in track.artist.split(", ")}
 
 
 def song_key(track: Track) -> tuple[str, str]:
@@ -94,136 +102,220 @@ def song_key(track: Track) -> tuple[str, str]:
     title = re.sub(r"\b(feat|ft|prod)\b.*", " ", title)
     title = re.sub(r"\b(remix|live|remaster(ed)?|acoustic|instrumental|extended|edit|version|mix)\b", " ", title)
     title = re.sub(r"[\W_]+", " ", title).strip()
-    return title or track.title.lower().strip(), track.artist_id or track.artist.lower()
+    return title or track.title.lower().strip(), track.who.lower()
 
 
 # ---------- отдых песен
 
 
 def rest_days(plays_in_month: int, minimum: int) -> int:
-    """Чем чаще песня звучала за 30 дней, тем дольше она отдыхает. Срок 0 проверяет resting: такие песни не возвращаются."""
+    """Чем чаще песня звучала за 30 дней, тем дольше она отдыхает."""
     if plays_in_month <= 0:
         return 0
     return max(minimum, min(60, 3 * 2 ** (plays_in_month - 1)))
 
 
 def resting(history: History, minimum: int) -> set[str]:
-    last: dict[str, float] = {}
-    count: dict[str, int] = {}
-    for track_id, at in history.plays:
-        last[track_id] = max(at, last.get(track_id, 0))
-        if history.now - at <= 30 * DAY:
-            count[track_id] = count.get(track_id, 0) + 1
     if minimum == 0:  # не повторять никогда
-        return set(last)
-    # песня звучала давно: выбранный пользователем срок всё равно действует
-    return {i for i, at in last.items() if history.now - at < rest_days(max(1, count.get(i, 0)), minimum) * DAY}
+        return set(history.last)
+    return {
+        i for i, at in history.last.items()
+        if history.now - at < rest_days(max(1, history.often.get(i, 0)), minimum) * DAY
+    }
 
 
-# ---------- обучение
+# ---------- вкус
 
 
 def fade(at: float, now: float) -> float:
     return 0.5 ** (max(0.0, now - at) / HALF_LIFE)
 
 
-def taste_scores(history: History) -> dict[tuple[str, str], float]:
-    """Насколько нравятся настроения и жанры: от 0 до 1, без данных 0,5."""
-    good: dict[tuple[str, str], float] = {}
-    bad: dict[tuple[str, str], float] = {}
-    for genre in history.love:
-        good["genre", genre] = 2.0
-    for track, value, at in history.taste:
-        for trait in ("mood", "genre"):
-            name = getattr(track, trait)
-            if name is not None:
-                side = good if value > 0 else bad
-                side[trait, name] = side.get((trait, name), 0) + abs(value) * fade(at, history.now)
-    return {k: (good.get(k, 0) + 1) / (good.get(k, 0) + bad.get(k, 0) + 2) for k in good.keys() | bad.keys()}
+@dataclass
+class Taste:
+    """Чему научили реакции. Все оценки от -1 до 1, ноль означает «не знаю»."""
+
+    genre: dict[str, tuple[float, float]] = field(default_factory=dict)  # (хорошо, плохо)
+    artist: dict[str, float] = field(default_factory=dict)
+    song: dict[str, float] = field(default_factory=dict)  # соседи понравившихся и пропущенных песен
+
+    def of_genre(self, genre: str | None) -> float:
+        good, bad = self.genre.get(genre or "", (0.0, 0.0))
+        return (good - bad) / (good + bad + 1)
+
+    def of(self, track: Track) -> float:
+        return (
+            0.6 * math.tanh(self.song.get(track.id, 0.0))
+            + 0.5 * math.tanh(self.artist.get(track.who, 0.0))
+            + 0.3 * self.of_genre(track.genre)
+        )
 
 
-def choose_thread(now: Track, history: History, rng: random.Random) -> tuple[str, ...]:
-    """Приложение само выбирает нить: удачные чаще, остальные иногда (Thompson sampling)."""
-    known = [t for t in TRAITS if getattr(now, t) is not None]
-    if not known:
-        return ()
-    last = [by for by, _, _ in history.jumps[-MAX_SAME_THREAD:]]
-    if len(last) == MAX_SAME_THREAD and len(set(last)) == 1 and len(last[0]) == 1 and len(known) > 1:
-        known = [t for t in known if t != last[0][0]]
+def learn(history: History, links: Links) -> Taste:
+    taste = Taste(genre={g: (1.5, 0.0) for g in history.love})
+    for track, value, at in history.rated:
+        weight = value * fade(at, history.now)
+        taste.artist[track.who] = taste.artist.get(track.who, 0.0) + weight
+        if track.genre:
+            good, bad = taste.genre.get(track.genre, (0.0, 0.0))
+            taste.genre[track.genre] = (good + max(0.0, weight), bad + max(0.0, -weight))
+        for other, rank in links.get(track.id, {}).items():
+            taste.song[other] = taste.song.get(other, 0.0) + weight * closeness(rank)
+    return taste
 
-    def draw(trait: str) -> float:
-        good, bad = (4.0 if trait == "near" else 0.0), 0.0  # похожесть надёжнее, с неё и начинаем
-        for by, value, at in history.jumps:
-            if trait in by:
-                weight = abs(value) * fade(at, history.now) / len(by)
-                good, bad = (good + weight, bad) if value > 0 else (good, bad + weight)
-        return rng.betavariate(1 + good, 1 + bad)
 
-    order = sorted(known, key=draw, reverse=True)
-    # два неудачных перехода подряд: следующий мягче, держим две нити
-    rough = len(history.jumps) >= 2 and all(value < 0 for _, value, _ in history.jumps[-2:])
-    return tuple(order[: 2 if rough else 1])
+# ---------- от чего отталкиваемся
+
+
+def anchors(history: History, favourites: list[str] = (), skipped: bool = False) -> dict[str, float]:
+    """Песни, на которые должна быть похожа следующая, и их вес. Пропущенные получают вес меньше нуля.
+
+    Берём не одну последнюю песню, а весь заход: иначе подбор шаг за шагом уплывает.
+    skipped: считать, что текущую песню сейчас пропустят.
+    """
+    found: dict[str, float] = {}
+    plays = history.recent[::-1]
+    fresh = not plays or history.now - plays[0].at > SESSION_GAP
+    power, later = 1.0, plays[0].at if plays else 0.0
+    for n, play in enumerate(plays):
+        if later - play.at > SESSION_GAP:
+            break
+        later = play.at
+        value = -0.3 if n == 0 and skipped else play.value
+        trial = "try" in play.by and value <= 0
+        if value < 0:
+            weight = -0.5 * power
+        elif trial:  # эксперимент без явной реакции не уводит за собой
+            weight = 0.25 * power
+        else:
+            weight = power * (1.3 if value >= 1 else 1.0)
+            power *= 0.7
+        if not play.auto and value >= 0:  # человек сам выбрал песню: она задаёт тон, прошлое не важно
+            found.setdefault(play.track.id, max(weight, 0.8))
+            break
+        found.setdefault(play.track.id, weight)
+    if fresh:
+        found = {i: w * 0.4 for i, w in found.items()}
+    if fresh or not any(w > 0 for w in found.values()):
+        for i in favourites:
+            found.setdefault(i, 0.7)
+    return found
 
 
 # ---------- выбор следующей песни
 
 
+def candidates(pool: list[Track], history: History, rest: int, skip: frozenset[str]) -> tuple[list[Track], list[Track]]:
+    """Песни, которые можно предложить: от новых артистов и вообще все."""
+    tired = resting(history, rest)
+    recent = [p.track for p in history.recent]
+    songs = {song_key(t) for t in pool if t.id in tired} | {song_key(t) for t in recent}
+    fresh = [t for t in pool if t.id not in tired and t.id not in skip and song_key(t) not in songs]
+    artists = {name for t in recent[-ARTIST_GAP:] for name in artist_names(t)}
+    return [t for t in fresh if not artist_names(t) & artists], fresh
+
+
+def experiment_chance(history: History, power: str) -> float:
+    """Сначала узнаём вкус, потом пробуем. Удачные эксперименты учащаются, неудачные редеют."""
+    if len(history.rated) < LEARN_FIRST or any("try" in p.by for p in history.recent[-CALM:]):
+        return 0.0
+    if history.recent and history.recent[-1].value < 0:  # только что пропустили: не время
+        return 0.0
+    good, bad = history.tries
+    return EXPERIMENT.get(power, EXPERIMENT["mid"]) * min(1.8, max(0.3, 2 * (good + 1) / (good + bad + 2)))
+
+
+def choose_experiment(
+    pool: list[Track], flow: dict[str, float], taste: Taste, history: History, rng: random.Random
+) -> Track | None:
+    """Что-то этакое: жанр, которого давно не было. Удачные жанры чаще, незнакомые иногда (Thompson sampling)."""
+    heard = {p.track.genre for p in history.recent[-5:]}
+    groups: dict[str, list[Track]] = {}
+    for t in pool:
+        if t.genre and t.genre not in heard and flow.get(t.id, 0) <= 0 and not VERSION.search(t.title):
+            groups.setdefault(t.genre, []).append(t)
+    if not groups:
+        return None
+
+    def luck(genre: str) -> float:
+        good, bad = taste.genre.get(genre, (0.0, 0.0))
+        return rng.betavariate(1 + good, 1 + 2 * bad)
+
+    group = groups[max(sorted(groups), key=luck)]
+    rng.shuffle(group)
+    best = sorted(group, key=lambda t: taste.of(t) + 0.2 * (t.who not in history.artists), reverse=True)
+    return rng.choice(best[:TOP])
+
+
 def choose_next(
-    now: Track | None,
     pool: list[Track],
     history: History,
-    hold: tuple[str, ...] | None = None,
-    power: str = "max",
-    rest: int = 7,
+    links: Links,
+    around: dict[str, float],
+    power: str = "mid",
+    rest: int = 0,
     skip: frozenset[str] = frozenset(),
+    surprise: bool | None = None,
     rng: random.Random | None = None,
 ) -> Choice | None:
-    """Выбрать следующую песню. hold=None: нить выбирает приложение, пустой набор: полная неожиданность."""
+    """Выбрать следующую песню. around: из anchors(). surprise: эксперимент обязателен, запрещён или на усмотрение."""
     rng = rng or random.Random()
-    if now is None:
-        wanted: tuple[str, ...] = ()
-    elif hold is None:
-        wanted = choose_thread(now, history, rng)
-        if power == "min" and len(wanted) == 1:
-            more = [t for t in TRAITS if t not in wanted and getattr(now, t) is not None]
-            wanted += tuple(rng.sample(more, min(1, len(more))))
-    else:
-        wanted = tuple(hold)
+    polite, fresh = candidates(pool, history, rest, skip)
+    taste = learn(history, links)
+    flow: dict[str, float] = {}
+    for seed, weight in around.items():
+        for other, rank in links.get(seed, {}).items():
+            flow[other] = flow.get(other, 0.0) + weight * closeness(rank)
 
-    tired = resting(history, rest)
-    songs = {song_key(t) for t in pool if t.id in tired} | {song_key(t) for t in history.recent}
-    if now:
-        songs.add(song_key(now))
-    fresh = [t for t in pool if t.id not in tired and t.id not in skip and song_key(t) not in songs]
-    heard = [t for t in history.recent if t != now] + ([now] if now else [])
-    artists = [t.artist_id or t.artist for t in heard]
-    polite = [t for t in fresh if (t.artist_id or t.artist) not in artists[-ARTIST_GAP:]]
+    if surprise or (surprise is None and rng.random() < experiment_chance(history, power)):
+        track = choose_experiment(polite or fresh, flow, taste, history, rng)
+        if track:
+            return Choice(track, ("try",))
 
-    taste = taste_scores(history)
-    w_diff, w_taste, w_rare = POWER.get(power, POWER["max"])
+    genres: dict[str, float] = {}
+    known = {t.id: t.genre for t in pool} | {p.track.id: p.track.genre for p in history.recent}
+    for seed, weight in around.items():
+        if weight > 0 and known.get(seed):
+            genres[known[seed]] = genres.get(known[seed], 0.0) + weight
 
-    def score(track: Track, by: tuple[str, ...]) -> float:
-        diff = difference(now, track, by) if now else rng.random()
-        if w_diff < 0:
-            diff -= 1  # мягкий сюрприз: чем ближе песня, тем лучше
-        liked = (taste.get(("mood", track.mood or ""), 0.5) + taste.get(("genre", track.genre or ""), 0.5)) / 2
-        if track.plays:
-            rare = 1 - min(1.0, math.log10(track.plays + 1) / 6)
-        else:  # популярность неизвестна: вперёд незнакомых артистов
-            rare = float((track.artist_id or track.artist) not in history.artists)
-        return w_diff * diff + w_taste * liked + w_rare * rare
+    def score(t: Track) -> float:
+        value = 1.2 * math.tanh(flow.get(t.id, 0.0)) + taste.of(t)
+        if genres and t.genre:
+            value += 0.25 if t.genre in genres else -0.35
+        if t.who not in history.artists:
+            value += 0.1
+        return value - 0.5 * bool(VERSION.search(t.title))
 
-    released: tuple[str, ...] = ()
-    while True:
-        # сначала песни новых артистов, и только если их нет, повторяем артиста
-        for group in (polite, fresh):
-            fits = [t for t in group if all(same(now, t, h) for h in wanted)]
-            if fits:
-                rng.shuffle(fits)
-                best = sorted(((score(t, wanted), t) for t in fits), key=lambda x: x[0], reverse=True)[:TOP]
-                weights = [max(0.01, value) ** 2 for value, _ in best]
-                return Choice(rng.choices([t for _, t in best], weights)[0], wanted, released)
-        if not wanted:
-            return None
-        released += wanted[:1]  # отпускаем нить, выбранную раньше других
-        wanted = wanted[1:]
+    # сначала похожие песни новых артистов, потом любые похожие, и только в крайнем случае остальные
+    for group, near in ((polite, True), (fresh, True), (polite, False), (fresh, False)):
+        fits = [t for t in group if flow.get(t.id, 0) > 0] if near else list(group)
+        if near and len(fits) < 3 and group is polite and len(fresh) > len(polite):
+            continue  # выбирать не из чего: лучше тот же артист, чем случайная песня
+        if fits:
+            rng.shuffle(fits)
+            best = sorted(((score(t), t) for t in fits), key=lambda x: x[0], reverse=True)[:TOP]
+            weights = [math.exp((value - best[0][0]) / 0.25) for value, _ in best]
+            track = rng.choices([t for _, t in best], weights)[0]
+            if not near:
+                return Choice(track, ())
+            to = max((s for s, w in around.items() if w > 0 and track.id in links.get(s, {})),
+                     key=lambda s: around[s] * closeness(links[s][track.id]), default=None)
+            return Choice(track, ("near",), to)
+    return None
+
+
+def shelf(
+    pool: list[Track], history: History, links: Links, rest: int, count: int, rng: random.Random | None = None
+) -> list[Track]:
+    """Песни для полки «Новое для тебя»: ближе всего к вкусу, по одной от артиста."""
+    rng = rng or random.Random()
+    taste = learn(history, links)
+    _, fresh = candidates(pool, history, rest, frozenset())
+    rng.shuffle(fresh)
+    best: dict[str, Track] = {}
+    for t in sorted(fresh, key=lambda t: taste.of(t) - 0.5 * bool(VERSION.search(t.title)), reverse=True):
+        best.setdefault(t.who, t)
+        if len(best) >= count * 3:
+            break
+    found = list(best.values())
+    return rng.sample(found, min(count, len(found)))

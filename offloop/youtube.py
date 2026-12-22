@@ -14,16 +14,17 @@ from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
-from .audius import MAX_LENGTH, MIN_LENGTH, Offline
+from .core import FAR, VERSION
 
 log = logging.getLogger("offloop")
 log.getChild("yt").setLevel(logging.ERROR)  # yt-dlp предупреждает о JavaScript на каждой песне
 TIMEOUT = 12
+MIN_LENGTH, MAX_LENGTH = 60, 12 * 60  # длиннее обычно миксы и сборники
 CHUNK = 1024 * 1024  # большие куски YouTube отдаёт медленно
 URL_LIFE = 3 * 3600  # адрес звука живёт около шести часов
 TRIES = 4  # YouTube иногда случайно отвечает 403, повтор помогает
 
-# разделы YouTube Music, сведённые в наши жанры и настроения
+# разделы YouTube Music, сведённые в наши жанры
 GENRES = {
     "electronic": ("Dance & electronic",),
     "hiphop": ("Hip-hop",),
@@ -36,22 +37,17 @@ GENRES = {
     "classical": ("Classical",),
     "world": ("Latin", "African", "Reggae & caribbean", "Arabic", "Bollywood & Indian"),
 }
-MOODS = {
-    "calm": ("Chill", "Sleep"),
-    "sad": ("Sad",),
-    "happy": ("Feel good", "Party"),
-    "energy": ("Energize", "Workout"),
-}
 # местные разделы вроде «Ukrainian rock»
 LOCAL = {"pop": "pop", "rock": "rock", "hip-hop": "hiphop"}
-VERSION = re.compile(
-    r"\b(remix|cover|karaoke|instrumental|sped up|slowed|nightcore|mashup|tribute|8d|live)\b|ремикс|кавер|караоке|минус", re.I
-)
 # песни и официальные клипы: в плейлистах YouTube часто стоит клип, берём из него только звук
 MUSIC = {"MUSIC_VIDEO_TYPE_ATV", "MUSIC_VIDEO_TYPE_OMV"}
 CLIP_WORDS = re.compile(r"\s*[(\[][^)\]]*\b(official|video|audio|lyrics?|visuali[sz]er|hd|4k|клип)\b[^)\]]*[)\]]", re.I)
 # виноват не трек, а связь, лимит запросов или устаревшая yt-dlp
 NOT_THE_SONG = re.compile(r"not a bot|rate.?limit|\b429\b|try again|requested format|unable to download|timed? ?out", re.I)
+
+
+class Offline(Exception):
+    """Нет связи или сервис не отвечает."""
 
 
 class Gone(Exception):
@@ -67,7 +63,7 @@ def seconds(t: dict) -> int:
     return total
 
 
-def parse(t: dict, genre: str | None = None, mood: str | None = None) -> dict | None:
+def parse(t: dict, genre: str | None = None, any_length: bool = False) -> dict | None:
     """Ответ YouTube Music в песню Offloop. None: не подходит."""
     video, title, length = t.get("videoId"), (t.get("title") or "").strip(), seconds(t)
     artists = [a for a in t.get("artists") or [] if a.get("name")]
@@ -81,7 +77,8 @@ def parse(t: dict, genre: str | None = None, mood: str | None = None) -> dict | 
         or not artists
         or t.get("isAvailable") is False
         or t.get("videoType") not in MUSIC  # без любительских видео и подкастов
-        or not MIN_LENGTH <= length <= MAX_LENGTH
+        or not length
+        or not (any_length or MIN_LENGTH <= length <= MAX_LENGTH)
     ):
         return None
     pictures = t.get("thumbnails") or t.get("thumbnail") or []
@@ -90,16 +87,11 @@ def parse(t: dict, genre: str | None = None, mood: str | None = None) -> dict | 
         "title": title,
         "artist": ", ".join(a["name"] for a in artists),
         "artist_id": "yt:" + artists[0]["id"] if artists[0].get("id") else "",
-        "mood": mood,
-        "tempo": None,
+        "mood": None,
         "genre": genre,
-        "mode": None,
-        "plays": 0,  # известно не везде, поэтому не сравниваем
         "duration": length,
         "art": big(pictures[-1]["url"]) if pictures else None,
-        "mirrors": "",
         "link": "https://music.youtube.com/watch?v=" + video,
-        "license": None,
     }
 
 
@@ -134,7 +126,7 @@ def parse_lists(answer: dict) -> list[dict]:
 class YouTube:
     def __init__(self, api=None) -> None:
         self.http = requests.Session()
-        self._api = api
+        self._api = self._russian = api
         self._lock = threading.Lock()
         self._sections: dict[str, str] = {}
         self._lists: dict[str, list[dict]] = {}
@@ -167,22 +159,26 @@ class YouTube:
         found = self._ask(lambda api: api.get_watch_playlist(video, radio=True, limit=50))["tracks"]
         return [p for p in map(parse, found) if p and p["id"] != "yt:" + video]
 
-    def explore(self, video: str, rng=random) -> list[dict]:
-        """Похожие песни. Радио всегда отдаёт один список, поэтому идём ещё на шаг от случайных песен из него."""
+    def explore(self, video: str, rng=random) -> dict[str, tuple[dict, int]]:
+        """Похожие песни и их место в списке. Радио всегда отдаёт один список, поэтому идём ещё на шаг от случайных песен из него."""
         near = self.radio(video)
+        found = {t["id"]: (t, n) for n, t in reversed(list(enumerate(near)))}
         with ThreadPoolExecutor(2) as pool:
             hops = [pool.submit(self.radio, t["id"][3:]) for t in rng.sample(near, min(2, len(near)))]
         for hop in hops:
             if not hop.exception():
-                near += hop.result()
-        return [t for t in {t["id"]: t for t in near}.values() if t["id"] != "yt:" + video]
+                far = [(t, FAR + n) for n, t in enumerate(hop.result())]
+                for t, rank in far:
+                    if t["id"] != "yt:" + video:
+                        found.setdefault(t["id"], (t, rank))
+        return found
 
     def lists(self, group: tuple[str, ...], local: str | None = None) -> list[dict]:
         """Готовые плейлисты из разделов YouTube Music."""
         if not self._sections:
             answer = self._ask(lambda api: api.get_mood_categories())
             self._sections = {i["title"]: i["params"] for part in answer.values() for i in part}
-        known = {n for names in (*GENRES.values(), *MOODS.values()) for n in names}
+        known = {n for names in GENRES.values() for n in names}
         names = [n for n in group if n in self._sections]
         names += [n for n in self._sections if local and n not in known and LOCAL.get(n.lower().split()[-1]) == local]
         found: list[list[dict]] = []
@@ -198,23 +194,51 @@ class YouTube:
     def genre_lists(self, genre: str) -> list[dict]:
         return self.lists(GENRES[genre], genre)
 
-    def playlist(self, playlist: str, genre: str | None = None, mood: str | None = None) -> list[dict]:
+    def playlist(self, playlist: str, genre: str | None = None) -> list[dict]:
         found = self._ask(lambda api: api.get_playlist(playlist, limit=100))["tracks"]
-        return [p for p in (parse(t, genre, mood) for t in found) if p]
+        return [p for p in (parse(t, genre) for t in found) if p]
 
-    def candidates(self, mood=None, tempo=None, genre=None, near=None, offset=None, rng=None) -> list[dict]:
-        """Запас песен: похожие на песню near либо из случайных плейлистов жанра и настроения."""
-        rng = rng or random
-        if near:
-            return self.explore(near.removeprefix("yt:"), rng)
-        tracks = []
-        for lists, label in (
-            (self.genre_lists(genre) if genre else [], {"genre": genre}),
-            (self.lists(MOODS.get(mood, ())), {"mood": mood}),
-        ):
-            for p in rng.sample(lists, min(2, len(lists))):
-                tracks += self.playlist(p["id"], **label)
-        return tracks
+    def songs_of(self, genre: str, rng=random) -> list[dict]:
+        """Песни из двух случайных плейлистов жанра."""
+        lists = self.genre_lists(genre)
+        return [t for p in rng.sample(lists, min(2, len(lists))) for t in self.playlist(p["id"], genre)]
+
+    def _about(self, channel: str) -> str | None:
+        """Описание по-русски. Остальное в русском ответе разбирается хуже."""
+        try:
+            if self._russian is None:
+                from ytmusicapi import YTMusic
+
+                self._russian = YTMusic(language="ru")
+            return self._russian.get_artist(channel).get("description")
+        except Exception as e:
+            log.info("Описание по-русски не получено: %r", e)
+            return None
+
+    def artist(self, channel: str, lang: str = "ru") -> dict:
+        """Страница артиста: описание, популярные песни, похожие артисты."""
+        channel = channel.removeprefix("yt:")
+        with ThreadPoolExecutor(1) as pool:
+            about = pool.submit(self._about, channel) if lang == "ru" else None
+            a = self._ask(lambda api: api.get_artist(channel))
+        a["description"] = about and about.result() or a.get("description")
+        songs = a.get("songs") or {}
+        tracks = [p for p in map(parse, songs.get("results") or []) if p]
+        if songs.get("browseId"):  # на самой странице только пять песен
+            try:
+                tracks = self.playlist(songs["browseId"].removeprefix("VL")) or tracks
+            except Offline:
+                pass
+        near = (a.get("related") or {}).get("results") or []
+
+        def picture(x):
+            return big(x["thumbnails"][-1]["url"]) if x.get("thumbnails") else None
+
+        return {
+            "id": "yt:" + channel, "name": a.get("name"), "about": a.get("description") or "",
+            "listeners": a.get("monthlyListeners"), "art": picture(a), "tracks": tracks[:50],
+            "similar": [{"id": "yt:" + x["browseId"], "title": x["title"], "art": picture(x)} for x in near if x.get("browseId")],
+        }
 
     # ---------- звук
     def _extract(self, video: str) -> dict:

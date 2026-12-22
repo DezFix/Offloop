@@ -1,97 +1,128 @@
+import random
+import sqlite3
+
 import pytest
 
 from offloop.app import create_app
-from offloop.audius import GENRES, Offline, parse
 from offloop.db import Store
+from offloop.youtube import GENRES, Offline, parse
 
 HEAD = {"X-Offloop": "1"}
 
 
 def raw(i, **extra):
-    return {
-        "id": f"x{i}", "title": f"Song {i}", "genre": "Jazz", "mood": "Peaceful", "bpm": 100.0, "duration": 200,
-        "musical_key": "D minor", "play_count": 5000, "is_streamable": True, "access": {"stream": True},
-        "permalink": f"/a/{i}", "license": None, "artwork": None, "user": {"id": f"u{i}", "name": f"Artist {i}"},
-    } | extra
+    return {"videoId": f"v{i}", "title": f"Song {i}", "artists": [{"name": f"Artist {i}", "id": f"UC{i}"}],
+            "videoType": "MUSIC_VIDEO_TYPE_ATV", "length": "3:20"} | extra
 
 
-class Fake:
-    """Audius без сети: по 20 песен на каждый жанр."""
+class Tube:
+    """YouTube без сети: 40 песен каждого жанра, похожи песни одного жанра."""
 
     down = False
-    calls = 0
+    closed = "yt:v0"
 
     def __init__(self):
-        moods, self.all = ["Peaceful", "Melancholy", "Upbeat", "Gritty"], []
-        for g, (family, raws) in enumerate(GENRES.items()):
-            for n in range(20):
-                i = g * 20 + n
-                self.all.append(parse(raw(i, genre=raws[0], mood=moods[i % 4], bpm=70 + (i * 7) % 60)))
+        self.all = [parse(raw(g * 40 + n), genre) for g, genre in enumerate(GENRES) for n in range(40)]
 
-    def candidates(self, mood=None, tempo=None, genre=None, offset=None, rng=None):
-        self.calls += 1
+    def check(self):
         if self.down:
             raise Offline("нет сети")
-        return [t for t in self.all if (not mood or t["mood"] == mood) and (not genre or t["genre"] == genre)
-                and (not tempo or abs(t["tempo"] - tempo) <= 8)]
+
+    def songs_of(self, genre):
+        self.check()
+        return [t for t in self.all if t["genre"] == genre]
+
+    def explore(self, video):
+        self.check()
+        n = int(video[1:]) // 40 * 40
+        near = [t for t in self.all[n : n + 40] if t["id"] != "yt:" + video]
+        return {t["id"]: ({**t, "genre": None}, rank) for rank, t in enumerate(random.Random(video).sample(near, 39))}
 
     def search(self, text):
+        self.check()
         return [t for t in self.all if text in t["title"]]
 
-    def works(self, track_id):
-        if self.down:
-            raise Offline("нет сети")
-        return track_id != "audius:x0"
+    def artist(self, channel, lang):
+        self.check()
+        return {"id": channel, "name": "A", "about": "", "listeners": None, "art": None, "tracks": self.all[:3], "similar": []}
 
-    def stream_url(self, track_id):
-        return "https://example.test/" + track_id
+    def works(self, track_id):
+        self.check()
+        return track_id != self.closed
+
+
+class Facts:
+    calls = 0
+
+    def facts(self, track):
+        self.calls += 1
+        return {"album": "Night", "year": "1999", "genre": "jazz"}
+
+    def lyrics(self, track):
+        return {}
 
 
 @pytest.fixture
 def env(tmp_path):
-    store, source = Store(tmp_path / "t.db"), Fake()
-    store.save_settings({"sources": ["audius"], "rest": 7})
-    yield create_app(store, {"audius": source}, background=False).test_client(), store, source
+    store, tube = Store(tmp_path / "t.db"), Tube()
+    app = create_app(store, tube, Facts(), background=False)
+    yield app.test_client(), store, tube
     store.close()
 
 
-def test_parse_skips_what_is_not_a_playable_song():
-    assert parse(raw(1))["mode"] == "minor"
-    art = parse(raw(1, artwork={"480x480": "https://a.test/x.jpg", "mirrors": ["https://b.test", "javascript:1"]}))
-    assert (art["art"], art["mirrors"]) == ("https://a.test/x.jpg", "https://b.test")
-    for bad in ({"genre": "Podcasts"}, {"duration": 3000}, {"is_stream_gated": True}, {"access": {"stream": False}},
-                {"is_streamable": False}, {"title": " "}):
-        assert parse(raw(1, **bad)) is None
-    odd = parse(raw(1, genre="Progressive Rave", mood="Other", bpm=0, musical_key=None))
-    assert (odd["genre"], odd["mood"], odd["tempo"], odd["mode"]) == (None, None, None, None)
+def listen(http, track, heard=190, **extra):
+    p = http.post("/api/plays", json={"track": track, **extra}, headers=HEAD).json["id"]
+    http.post(f"/api/plays/{p}/end", json={"heard": heard}, headers=HEAD)
 
 
-def test_listening_session(env):
-    http, store, source = env
-    now = http.post("/api/next", json={"now": None}, headers=HEAD).json["track"]
-    seen = [now["id"]]
-    for _ in range(25):
-        p = http.post("/api/plays", json={"track": now["id"]}, headers=HEAD).json
-        http.post(f"/api/plays/{p['id']}/end", json={"heard": 190}, headers=HEAD)
-        r = http.post("/api/next", json={"now": now["id"], "hold": ["mood"]}, headers=HEAD).json
-        if "mood" in r["by"]:
-            assert r["track"]["mood"] == now["mood"]
-        else:
-            assert r["released"] == ["mood"]
+def ask(http, **body):
+    return http.post("/api/next", json=body, headers=HEAD)
+
+
+def test_listening_session_stays_in_style(env):
+    http, store, tube = env
+    store.save_tracks(tube.all)
+    now = http.get("/api/search?q=Song 45").json["tracks"][0]
+    seen, styles = [now["id"]], []
+    listen(http, now["id"])
+    for _ in range(20):
+        r = ask(http, now=now["id"], surprise=False).json
+        assert r["by"] == ["near"] and r["to"] and r["track"]["id"] not in seen
         now = r["track"]
-        assert now["id"] not in seen
+        styles.append(now["genre"])
         seen.append(now["id"])
-    s = http.get("/api/state").json
-    assert [t["id"] for t in s["history"]] == seen[:-1][::-1]
+        listen(http, now["id"], by=r["by"], jump=True)
+    assert set(styles) == {list(GENRES)[1]}
+    assert [t["id"] for t in http.get("/api/state").json["history"]] == seen[::-1]
+
+
+def test_spare_song_ignores_the_skipped_one(env):
+    http, _, _ = env
+    http.get("/api/search?q=Song")
+    listen(http, "yt:v45")
+    http.post("/api/plays", json={"track": "yt:v90", "by": ["try"], "jump": True}, headers=HEAD)  # чужой жанр
+    r = ask(http, now="yt:v90", surprise=False).json
+    assert r["alt"]["track"]["genre"] == list(GENRES)[1] and r["alt"]["track"]["id"] != r["track"]["id"]
+
+
+def test_surprise_button_gives_another_genre(env):
+    http, _, _ = env
+    http.get("/api/search?q=Song")
+    listen(http, "yt:v45")
+    r = ask(http, now="yt:v45", surprise=True).json
+    assert r["by"] == ["try"] and r["track"]["genre"] != list(GENRES)[1]
 
 
 def test_like_ban_and_learning(env):
     http, store, _ = env
-    t = http.post("/api/next", json={"now": None}, headers=HEAD).json["track"]["id"]
-    p = http.post("/api/plays", json={"track": t, "prev": None, "by": ["mood"], "jump": True}, headers=HEAD).json["id"]
+    t = ask(http, now=None).json["track"]["id"]
+    p = http.post("/api/plays", json={"track": t, "by": ["try"], "jump": True}, headers=HEAD).json["id"]
     http.put(f"/api/marks/like/{t}", headers=HEAD)
     http.post(f"/api/plays/{p}/end", json={"heard": 5}, headers=HEAD)
-    assert store.for_algorithm([]).jumps[0][:2] == (("mood",), 1.0)  # сердце важнее пропуска
+    assert store.for_algorithm([]).recent[0].value == 1  # сердце важнее пропуска
+    assert store.for_algorithm([]).tries[0] > 0.9
+    r = http.get("/api/taste").json
+    assert r["genres"][0][1] > 0 and len(r["artists"]) == 1
     http.put(f"/api/marks/ban/{t}", headers=HEAD)
     s = http.get("/api/state").json
     assert not s["liked"] and [x["id"] for x in s["banned"]] == [t]
@@ -102,28 +133,57 @@ def test_like_ban_and_learning(env):
 
 def test_genres_can_be_switched_off(env):
     http, _, _ = env
-    off = [g for g in GENRES if g != "jazz"]
-    http.patch("/api/settings", json={"off": off}, headers=HEAD)
+    http.patch("/api/settings", json={"off": [g for g in GENRES if g != "jazz"]}, headers=HEAD)
     for _ in range(5):
-        assert http.post("/api/next", json={"now": None}, headers=HEAD).json["track"]["genre"] == "jazz"
+        assert ask(http, now=None).json["track"]["genre"] == "jazz"
     http.patch("/api/settings", json={"off": list(GENRES)}, headers=HEAD)
-    assert http.post("/api/next", json={"now": None}, headers=HEAD).status_code == 404
+    assert ask(http, now=None).status_code == 404
 
 
 def test_offline_is_explained_and_song_is_not_blamed(env):
-    http, store, source = env
-    source.down = True
-    r = http.post("/api/next", json={"now": None}, headers=HEAD)
+    http, store, tube = env
+    tube.down = True
+    r = ask(http, now=None)
     assert (r.status_code, r.json["error"]) == (503, "offline")
-    source.down = False
-    t = http.post("/api/next", json={"now": None}, headers=HEAD).json["track"]["id"]
-    source.down = True
+    tube.down = False
+    t = ask(http, now=None).json["track"]["id"]
+    tube.down = True
     assert http.post(f"/api/tracks/{t}/check", headers=HEAD).status_code == 503
     assert t in {x.id for x in store.pool()}
-    assert http.post("/api/next", json={"now": t, "hold": ["genre"]}, headers=HEAD).status_code == 200  # из запаса
-    source.down = False
-    assert http.post("/api/tracks/audius:x0/check", headers=HEAD).json == {"works": False}
-    assert "audius:x0" not in {x.id for x in store.pool()}
+    assert ask(http, now=t).status_code == 200  # из запаса
+    tube.down = False
+    assert http.post("/api/tracks/yt:v0/check", headers=HEAD).json == {"works": False}
+    assert "yt:v0" not in {x.id for x in store.pool()}
+
+
+def test_facts_are_kept_and_teach_genre(env):
+    http, store, _ = env
+    store.save_tracks([parse(raw(7000))])
+    assert http.get("/api/tracks/yt:v7000/facts").json["album"] == "Night"
+    assert store.track("yt:v7000")["genre"] == "jazz" and store.info("yt:v7000", "facts")["year"] == "1999"
+    assert http.get("/api/tracks/yt:v7000/lyrics").json == {}
+    assert http.get("/api/artists/yt:UC0123456789").json["name"] == "A"
+    assert http.get("/api/artists/evil").status_code == 404
+
+
+def test_old_database_opens_and_hides_removed_source(tmp_path):
+    db = sqlite3.connect(tmp_path / "old.db")
+    db.executescript("""
+      CREATE TABLE track(id TEXT PRIMARY KEY, title TEXT NOT NULL, artist TEXT NOT NULL, artist_id TEXT NOT NULL,
+        mood TEXT, tempo REAL, genre TEXT, mode TEXT, plays INTEGER NOT NULL DEFAULT 0, duration INTEGER NOT NULL DEFAULT 0,
+        art TEXT, mirrors TEXT, link TEXT, license TEXT, checked REAL NOT NULL, broken INTEGER NOT NULL DEFAULT 0);
+      CREATE TABLE near(seed TEXT NOT NULL, track TEXT NOT NULL, PRIMARY KEY(seed, track)) WITHOUT ROWID;
+      CREATE TABLE mark(track TEXT NOT NULL, kind TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY(track, kind));
+      INSERT INTO track(id,title,artist,artist_id,checked) VALUES('audius:a','Old','X','',0),('yt:v1','New','Y','',0);
+      INSERT INTO mark VALUES('audius:a','like',1),('yt:v1','like',2);
+      INSERT INTO near VALUES('yt:v1','yt:v1');""")
+    db.close()
+    store = Store(tmp_path / "old.db")
+    assert [t["id"] for t in store.marked("like")] == ["yt:v1"] and store.links(["yt:v1"]) == {}
+    store.save_tracks([parse(raw(2))])
+    assert {t.id for t in store.pool()} == {"yt:v1", "yt:v2"}
+    assert store.track("audius:a")["title"] == "Old"  # ничего не удалено
+    store.close()
 
 
 def test_playlists(env):

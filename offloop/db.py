@@ -9,13 +9,12 @@ import threading
 import time
 from pathlib import Path
 
-from .core import DAY, History, Track
+from .core import DAY, History, Play, Track, fade
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS track(
   id TEXT PRIMARY KEY, title TEXT NOT NULL, artist TEXT NOT NULL, artist_id TEXT NOT NULL,
-  mood TEXT, tempo REAL, genre TEXT, mode TEXT, plays INTEGER NOT NULL DEFAULT 0,
-  duration INTEGER NOT NULL DEFAULT 0, art TEXT, mirrors TEXT, link TEXT, license TEXT,
+  mood TEXT, genre TEXT, duration INTEGER NOT NULL DEFAULT 0, art TEXT, link TEXT,
   checked REAL NOT NULL, broken INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS play(
   id INTEGER PRIMARY KEY, track TEXT NOT NULL REFERENCES track(id), prev TEXT, by TEXT NOT NULL DEFAULT '[]',
@@ -29,18 +28,26 @@ CREATE TABLE IF NOT EXISTS playlist_item(
   playlist INTEGER NOT NULL REFERENCES playlist(id) ON DELETE CASCADE, track TEXT NOT NULL REFERENCES track(id),
   at REAL NOT NULL, PRIMARY KEY(playlist, track));
 CREATE TABLE IF NOT EXISTS near(
-  seed TEXT NOT NULL REFERENCES track(id), track TEXT NOT NULL REFERENCES track(id), PRIMARY KEY(seed, track)) WITHOUT ROWID;
+  seed TEXT NOT NULL REFERENCES track(id), track TEXT NOT NULL REFERENCES track(id), 
+  rank INTEGER NOT NULL DEFAULT 100, PRIMARY KEY(seed, track)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS info(
+  id TEXT NOT NULL, kind TEXT NOT NULL, value TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY(id, kind));
+CREATE TABLE IF NOT EXISTS google(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS google_list(
+  remote TEXT PRIMARY KEY, playlist INTEGER, title TEXT NOT NULL DEFAULT '', count INTEGER NOT NULL DEFAULT 0,
+  "on" INTEGER NOT NULL DEFAULT 0, gone INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS google_base(list TEXT NOT NULL, track TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY(list, track));
 CREATE TABLE IF NOT EXISTS setting(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
-VERSION = 1
-PREFIX = {"youtube": "yt:", "audius": "audius:"}  # начало id у песен источника
+VERSION = 3
+OURS = "id LIKE 'yt:%'"  # песни убранных источников остаются в базе, но не показываются
 
-TRACK_FIELDS = "id title artist artist_id mood tempo genre mode plays duration art mirrors link license".split()
-CORE_FIELDS = "id title artist artist_id mood tempo genre mode plays".split()
+TRACK_FIELDS = "id title artist artist_id mood genre duration art link".split()
+CORE_FIELDS = "id title artist artist_id mood genre".split()
 
 
-def to_track(row, near: frozenset[str] | None = None) -> Track:
-    return Track(**{k: row[k] for k in CORE_FIELDS}, near=near)
+def to_track(row) -> Track:
+    return Track(**{k: row[k] for k in CORE_FIELDS})
 
 
 class Store:
@@ -48,7 +55,14 @@ class Store:
         self.path = str(path)
         self._local = threading.local()
         with self.db as db:
+            near = {r["name"] for r in db.execute("PRAGMA table_info(near)")}
+            if near and "rank" not in near:  # база версии 0.2: место в списке неизвестно, похожие найдутся заново
+                db.execute("DROP TABLE near")
+            before = db.execute("PRAGMA user_version").fetchone()[0]
             db.executescript(SCHEMA)
+            if 0 < before < 3 and db.execute("SELECT 1 FROM play LIMIT 1").fetchone():
+                # до версии 3 интерфейс был только русский: у тех, кто им пользовался, язык сам не меняется
+                db.execute("INSERT OR IGNORE INTO setting VALUES('lang', '\"ru\"')")
             db.execute(f"PRAGMA user_version={VERSION}")
 
     @property
@@ -89,23 +103,47 @@ class Store:
 
     def core_track(self, track_id: str | None) -> Track | None:
         row = self.db.execute("SELECT * FROM track WHERE id=?", (track_id,)).fetchone()
-        return to_track(row, frozenset(self.near(track_id)) or None) if row else None
+        return to_track(row) if row else None
 
     # ---------- похожие песни
-    def near(self, seed: str) -> list[str]:
-        return [r["track"] for r in self.db.execute("SELECT track FROM near WHERE seed=?", (seed,))]
+    def links(self, seeds) -> dict[str, dict[str, int]]:
+        """Похожие песни и их место в списке."""
+        found: dict[str, dict[str, int]] = {}
+        seeds = list(dict.fromkeys(seeds))
+        for n in range(0, len(seeds), 500):
+            part = seeds[n : n + 500]
+            for r in self.db.execute(f"SELECT * FROM near WHERE seed IN ({','.join('?' * len(part))})", part):
+                found.setdefault(r["seed"], {})[r["track"]] = r["rank"]
+        return found
 
-    def save_near(self, seed: str, tracks: list[str]) -> None:
+    def save_near(self, seed: str, ranks: dict[str, int]) -> None:
         with self.db as db:
-            db.executemany("INSERT OR IGNORE INTO near VALUES(?,?)", [(seed, t) for t in tracks])
+            db.executemany(
+                "INSERT INTO near(seed,track,rank) VALUES(?,?,?) ON CONFLICT DO UPDATE SET rank=MIN(rank,excluded.rank)",
+                [(seed, t, rank) for t, rank in ranks.items()],
+            )
             # у самой песни жанр может быть неизвестен: берём тот, что преобладает у похожих
-            for trait in ("genre", "mood"):
-                rows = db.execute(
-                    f"SELECT t.{trait} AS name, COUNT(*) AS n FROM near JOIN track t ON t.id=near.track "
-                    f"WHERE seed=? AND t.{trait} IS NOT NULL GROUP BY name ORDER BY n DESC", (seed,),
-                ).fetchall()
-                if rows and rows[0]["n"] >= 3 and rows[0]["n"] * 2 > sum(r["n"] for r in rows):
-                    db.execute(f"UPDATE track SET {trait}=? WHERE id=? AND {trait} IS NULL", (rows[0]["name"], seed))
+            rows = db.execute(
+                "SELECT t.genre AS name, COUNT(*) AS n FROM near JOIN track t ON t.id=near.track "
+                "WHERE seed=? AND rank<100 AND t.genre IS NOT NULL GROUP BY name ORDER BY n DESC", (seed,),
+            ).fetchall()
+            if rows and rows[0]["n"] >= 3 and rows[0]["n"] * 2 > sum(r["n"] for r in rows):
+                db.execute("UPDATE track SET genre=? WHERE id=? AND genre IS NULL", (rows[0]["name"], seed))
+
+    def set_genre(self, track: str, genre: str) -> None:
+        with self.db as db:
+            db.execute("UPDATE track SET genre=? WHERE id=? AND genre IS NULL", (genre, track))
+
+    # ---------- сведения из открытых баз
+    def info(self, key: str, kind: str) -> dict | None:
+        row = self.db.execute("SELECT * FROM info WHERE id=? AND kind=?", (key, kind)).fetchone()
+        if not row or time.time() - row["at"] > (30 if row["value"] != "{}" else 3) * DAY:
+            return None
+        return json.loads(row["value"])
+
+    def save_info(self, key: str, kind: str, value: dict) -> None:
+        with self.db as db:
+            db.execute("INSERT OR REPLACE INTO info VALUES(?,?,?,?)", (key, kind, json.dumps(value, ensure_ascii=False), time.time()))
 
     def heard(self) -> set[str]:
         return {r["track"] for r in self.db.execute("SELECT DISTINCT track FROM play")}
@@ -113,8 +151,8 @@ class Store:
     def favourites(self, count: int) -> list[str]:
         """Случайные песни, которые понравились: от них ищем новое."""
         rows = self.db.execute(
-            "SELECT track FROM mark WHERE kind='like' UNION SELECT track FROM play WHERE value>0 "
-            "AND track NOT IN (SELECT track FROM mark WHERE kind='ban')"
+            f"SELECT id AS track FROM track WHERE {OURS} AND id NOT IN (SELECT track FROM mark WHERE kind='ban') AND "
+            "(id IN (SELECT track FROM mark WHERE kind='like') OR id IN (SELECT track FROM play WHERE value>0))"
         ).fetchall()
         return [r["track"] for r in random.sample(rows, min(count, len(rows)))]
 
@@ -126,16 +164,15 @@ class Store:
         with self.db as db:
             db.execute("UPDATE track SET broken=1 WHERE id=?", (track_id,))
 
-    def pool(self, genres_off: list[str] = (), sources: list[str] | None = None) -> list[Track]:
+    def pool(self, genres_off: list[str] = ()) -> list[Track]:
         """Песни, которые можно предложить."""
         marks = ",".join("?" * len(genres_off))
         rows = self.db.execute(
-            f"SELECT * FROM track WHERE broken=0 AND id NOT IN (SELECT track FROM mark WHERE kind='ban') "
+            f"SELECT * FROM track WHERE broken=0 AND {OURS} AND id NOT IN (SELECT track FROM mark WHERE kind='ban') "
             f"AND (genre IS NULL OR genre NOT IN ({marks}))",
             tuple(genres_off),
         )
-        start = tuple(PREFIX[s] for s in (sources or PREFIX))
-        return [to_track(r) for r in rows if r["id"].startswith(start)]
+        return [to_track(r) for r in rows]
 
     # ---------- прослушивания
     def add_play(self, track: str, prev: str | None, by: list[str], jump: bool) -> int:
@@ -170,7 +207,7 @@ class Store:
     def history(self, limit: int = 100) -> list[dict]:
         rows = self.db.execute(
             "SELECT t.*, p.by, p.at AS played FROM play p JOIN track t ON t.id=p.track "
-            "WHERE p.hidden=0 ORDER BY p.id DESC LIMIT ?",
+            "WHERE p.hidden=0 AND t.id LIKE 'yt:%' ORDER BY p.id DESC LIMIT ?",
             (limit,),
         )
         return [{**self.public(r), "by": json.loads(r["by"]), "at": r["played"]} for r in rows]
@@ -182,42 +219,46 @@ class Store:
 
     def for_algorithm(self, love: list[str]) -> History:
         now = time.time()
-        rows = self.db.execute(
-            "SELECT t.*, p.by, p.jump, p.at AS played, p.value FROM play p JOIN track t ON t.id=p.track "
-            "WHERE p.at>? ORDER BY p.id",
-            (now - 180 * DAY,),
-        ).fetchall()
-        liked = self.db.execute(
-            "SELECT t.*, m.kind, m.at AS marked FROM mark m JOIN track t ON t.id=m.track"
-        ).fetchall()
+        plays = [
+            Play(to_track(r), r["played"], r["value"], bool(r["jump"]), tuple(json.loads(r["by"])))
+            for r in self.db.execute(
+                "SELECT t.*, p.by, p.jump, p.at AS played, p.value FROM play p JOIN track t ON t.id=p.track "
+                "WHERE p.at>? ORDER BY p.id DESC LIMIT 400", (now - 180 * DAY,),
+            )
+        ][::-1]
+        marks = self.db.execute("SELECT t.*, m.kind, m.at AS marked FROM mark m JOIN track t ON t.id=m.track").fetchall()
+        tries = [p.value * fade(p.at, now) for p in plays if "try" in p.by]
         return History(
             now=now,
             # за всё время, а не за полгода: иначе старые песни вернулись бы как новые
-            plays=[(r["track"], r["at"]) for r in self.db.execute("SELECT track, at FROM play ORDER BY id")],
-            artists=frozenset(
-                r["artist"] for r in self.db.execute(
-                    "SELECT DISTINCT COALESCE(NULLIF(t.artist_id,''),t.artist) AS artist FROM play p JOIN track t ON t.id=p.track")
-            ),
-            recent=[to_track(r) for r in rows[-8:]],
-            taste=[(to_track(r), r["value"], r["played"]) for r in rows if 0 < abs(r["value"]) < 1]
-            + [(to_track(r), 1.0 if r["kind"] == "like" else -1.0, r["marked"]) for r in liked],
-            jumps=[(tuple(json.loads(r["by"])), r["value"], r["played"]) for r in rows if r["jump"]][-200:],
+            # любимое и плейлисты человек уже знает: предлагать их как новое нельзя
+            last={r["track"]: r["at"] for r in self.db.execute(
+                "SELECT track, MAX(at) AS at FROM (SELECT track, at FROM play UNION ALL SELECT track, at FROM mark WHERE kind='like' "
+                "UNION ALL SELECT track, at FROM playlist_item) GROUP BY track")},
+            often={r["track"]: r["n"] for r in self.db.execute(
+                "SELECT track, COUNT(*) AS n FROM play WHERE at>? GROUP BY track", (now - 30 * DAY,))},
+            recent=plays[-40:],
+            rated=[(p.track, p.value, p.at) for p in plays if 0 < abs(p.value) < 1]
+            + [(to_track(r), 1.0 if r["kind"] == "like" else -1.0, r["marked"]) for r in marks],
+            tries=(sum(v for v in tries if v > 0), -sum(v for v in tries if v < 0)),
             love=frozenset(love),
+            artists=frozenset(r["who"] for r in self.db.execute(
+                "SELECT DISTINCT COALESCE(NULLIF(t.artist_id,''),t.artist) AS who FROM play p JOIN track t ON t.id=p.track")),
         )
 
     # ---------- любимое и запреты
-    def set_mark(self, track: str, kind: str, on: bool) -> None:
+    def set_mark(self, track: str, kind: str, on: bool, at: float | None = None) -> None:
         with self.db as db:
             if on:
                 other = "ban" if kind == "like" else "like"
                 db.execute("DELETE FROM mark WHERE track=? AND kind=?", (track, other))
-                db.execute("INSERT OR IGNORE INTO mark VALUES(?,?,?)", (track, kind, time.time()))
+                db.execute("INSERT OR IGNORE INTO mark VALUES(?,?,?)", (track, kind, at or time.time()))
             else:
                 db.execute("DELETE FROM mark WHERE track=? AND kind=?", (track, kind))
 
     def marked(self, kind: str) -> list[dict]:
         rows = self.db.execute(
-            "SELECT t.* FROM mark m JOIN track t ON t.id=m.track WHERE m.kind=? ORDER BY m.at DESC", (kind,)
+            "SELECT t.* FROM mark m JOIN track t ON t.id=m.track WHERE m.kind=? AND t.id LIKE 'yt:%' ORDER BY m.at DESC", (kind,)
         )
         return [self.public(r) for r in rows]
 
@@ -226,7 +267,7 @@ class Store:
         lists = [dict(r) | {"tracks": []} for r in self.db.execute("SELECT id,name FROM playlist ORDER BY id")]
         by_id = {p["id"]: p for p in lists}
         for r in self.db.execute(
-            "SELECT i.playlist, t.* FROM playlist_item i JOIN track t ON t.id=i.track ORDER BY i.at, i.rowid"
+            "SELECT i.playlist, t.* FROM playlist_item i JOIN track t ON t.id=i.track WHERE t.id LIKE 'yt:%' ORDER BY i.at, i.rowid"
         ):
             by_id[r["playlist"]]["tracks"].append(self.public(r))
         return lists
@@ -235,16 +276,61 @@ class Store:
         with self.db as db:
             return db.execute("INSERT INTO playlist(name,at) VALUES(?,?)", (name, time.time())).lastrowid
 
+    def rename_playlist(self, playlist: int, name: str) -> None:
+        with self.db as db:
+            db.execute("UPDATE playlist SET name=? WHERE id=?", (name, playlist))
+
     def drop_playlist(self, playlist: int) -> None:
         with self.db as db:
             db.execute("DELETE FROM playlist WHERE id=?", (playlist,))
 
-    def set_item(self, playlist: int, track: str, on: bool) -> None:
+    def set_item(self, playlist: int, track: str, on: bool, at: float | None = None) -> None:
         with self.db as db:
             if on:
-                db.execute("INSERT OR IGNORE INTO playlist_item VALUES(?,?,?)", (playlist, track, time.time()))
+                db.execute("INSERT OR IGNORE INTO playlist_item VALUES(?,?,?)", (playlist, track, at or time.time()))
             else:
                 db.execute("DELETE FROM playlist_item WHERE playlist=? AND track=?", (playlist, track))
+
+    # ---------- синхронизация с Google
+    def google(self, key: str) -> str | None:
+        row = self.db.execute("SELECT value FROM google WHERE key=?", (key,)).fetchone()
+        return row["value"] if row else None
+
+    def set_google(self, **values: str) -> None:
+        with self.db as db:
+            db.executemany("INSERT OR REPLACE INTO google VALUES(?,?)", list(values.items()))
+
+    def forget_google(self) -> None:
+        with self.db as db:
+            db.execute("DELETE FROM google WHERE key NOT IN ('client_id','client_secret')")
+            db.execute("DELETE FROM google_list")
+            db.execute("DELETE FROM google_base")
+
+    def google_lists(self) -> list[dict]:
+        rows = self.db.execute("SELECT * FROM google_list ORDER BY title")
+        return [dict(r) | {"on": bool(r["on"]), "gone": bool(r["gone"])} for r in rows]
+
+    def google_list(self, remote: str) -> dict | None:
+        return next((x for x in self.google_lists() if x["remote"] == remote), None)
+
+    def set_google_list(self, remote: str, **values) -> None:
+        with self.db as db:
+            db.execute("INSERT OR IGNORE INTO google_list(remote) VALUES(?)", (remote,))
+            for key in values.keys() & {"playlist", "title", "count", "on", "gone"}:
+                db.execute(f'UPDATE google_list SET "{key}"=? WHERE remote=?', (values[key], remote))
+            if values.get("on") is False:  # после перерыва сверяем заново, ничего не удаляя
+                db.execute("DELETE FROM google_base WHERE list=?", (remote,))
+
+    def google_base(self, key: str) -> dict[str, float]:
+        return {r["track"]: r["at"] for r in self.db.execute("SELECT * FROM google_base WHERE list=?", (key,))}
+
+    def set_google_base(self, key: str, tracks, at: float | None) -> None:
+        """at=None: забыть эти песни."""
+        with self.db as db:
+            if at is None:
+                db.executemany("DELETE FROM google_base WHERE list=? AND track=?", [(key, t) for t in tracks])
+            else:
+                db.executemany("INSERT OR REPLACE INTO google_base VALUES(?,?,?)", [(key, t, at) for t in tracks])
 
     # ---------- настройки
     def settings(self) -> dict:

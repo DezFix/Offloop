@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="music">Музыка</string>
+    <string name="previous">Предыдущая</string>
+    <string name="pause">Пауза</string>
+    <string name="play">Играть</string>
+    <string name="next">Следующая</string>
+    <string name="failed">Offloop не запустился.</string>
+</resources>

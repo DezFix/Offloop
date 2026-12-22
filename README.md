@@ -1,23 +1,33 @@
 # Offloop
 
-> Плеер, который удивляет и не ходит по кругу.
+> A music player that finds new songs for you, so you don't have to look for them.
 
-Обычный музыкальный плеер с одной особенностью: следующая песня похожа на текущую только чем-то одним, например темпом, а в остальном отличается как можно сильнее. Какой она будет, заранее не видно.
+[Русская версия](README.ru.md)
 
-**Статус:** черновик, версия 0.2. Играет музыку из YouTube Music (без аккаунта) и Audius на Windows и Android.
+Streaming services tend to play the same songs in circles. Offloop does the opposite: it starts with songs similar to what you like, learns from what you finish, like and skip, never repeats a song on its own, and sometimes tries something different.
 
-## Установка
+**Status:** early version 0.3, for Windows and Android. Interface in English and Russian.
 
-Готовые файлы собирает GitHub, они лежат в [выпусках](https://github.com/DezFix/Offloop/releases).
+## Features
 
-- **Windows 10 и 11:** `Offloop-Setup-….exe`. Права администратора не нужны. Программа пока без цифровой подписи, поэтому Windows может показать предупреждение.
-- **Android 8 и новее, 64 бита:** `Offloop-….apk`. Телефон попросит разрешить установку из этого источника.
+- **Surprise me**: one button plays a song you haven't heard. The next song stays hidden until you peek.
+- **Learns your taste** on your device, with occasional experiments in other genres. You choose how often.
+- **No repeats**: played songs don't come back unless you play them yourself or change the setting.
+- **Song card**: album, year, genre, artist, similar artists and synced lyrics.
+- **10-band equalizer** with presets, low and high cut filters, stereo width, loudness levelling, crossfade and a sleep timer.
+- **Optional Google sync**: the same playlists and liked songs on your PC, phone and in YouTube Music. [How to set it up](docs/GOOGLE.md) (in Russian, the steps are also in the app).
+- **No ads, no telemetry, no account needed.** Your data stays on your device.
 
-## Запуск из исходников
+## Install
 
-Нужен [Python 3.12](https://www.python.org/downloads/) или новее. В Windows дважды щёлкни `start.bat`: первый раз он сам всё подготовит.
+Builds are published in [Releases](https://github.com/DezFix/Offloop/releases).
 
-В других системах:
+- **Windows 10 and 11:** `Offloop-Setup-….exe`, no administrator rights needed. It isn't signed yet, so Windows may show a warning.
+- **Android 8 or newer, 64-bit:** `Offloop-….apk`.
+
+## Run from source
+
+You need [Python 3.12](https://www.python.org/downloads/) or newer. On Windows, double-click `start.bat`. On other systems:
 
 ```
 python -m venv .venv
@@ -25,35 +35,14 @@ python -m venv .venv
 .venv/bin/offloop
 ```
 
-Без отдельного окна: `offloop --browser`. Тесты: `pip install -e ".[dev]"`, затем `pytest`.
+Without its own window: `offloop --browser`. Tests: `pip install -e ".[dev]"`, then `pytest`.
 
-## Что будет уметь
+## Please read
 
-- **Разность вместо похожести**: выбираешь, что оставить от песни, или доверяешь выбор приложению.
-- **Удиви меня**: одна кнопка включает песню, которой ты не ждёшь.
-- **Следующая песня с сюрпризом**: видно только общее с текущей. Можно подсмотреть или взять другую.
-- **Привычный плеер**: главная, поиск, медиатека, плейлисты, любимое и история.
-- **Защита от петель**: трек и артист после прослушивания «остывают» и какое-то время не возвращаются.
-- **Только музыка**: никакого видео. Играют YouTube Music, Audius, позже свои файлы и Jamendo.
-- **Общая библиотека**: свои файлы, найденное в каталогах и плейлисты из YouTube Music в одном месте.
-- **Импорт плейлистов**: показывает, какие треки из YouTube Music можно сыграть, а какие недоступны.
-- **ПК и телефон сами по себе**: два отдельных приложения, ни одно не нужно другому.
-- **Работает без аккаунтов.** Вход в Google не нужен.
-- **Без нашей рекламы, телеметрии и платных функций.** Данные лежат на твоём устройстве.
+Offloop is not affiliated with Google, YouTube, Deezer or LRCLIB. It plays YouTube Music audio through unofficial libraries ([ytmusicapi](https://github.com/sigma67/ytmusicapi), [yt-dlp](https://github.com/yt-dlp/yt-dlp)). This goes against the YouTube Terms of Service and may stop working at any time. Use it at your own risk. Songs are not saved to disk. If you like an artist, support them.
 
-**Важно:** проект для личного использования. Звук из YouTube берётся в обход его официального плеера, это нарушает условия YouTube и может временно ломаться. Тогда нужна свежая версия `yt-dlp`: `start.bat` обновляет её раз в неделю, для установленной программы и телефона нужна новая сборка. Подробнее в [ограничениях источников](docs/API-LIMITS.md).
+Documentation for developers is in [docs](docs/ARCHITECTURE.md), in Russian.
 
-## Документация
+## License
 
-| Документ | О чём |
-|---|---|
-| [Требования](docs/REQUIREMENTS.md) | Что делаем, что не делаем, экраны, критерии готовности |
-| [Ограничения источников](docs/API-LIMITS.md) | Что разрешают Audius, Jamendo и YouTube. **Прочитать первым** |
-| [Архитектура](docs/ARCHITECTURE.md) | Flask, телефон, вход, база данных, REST API |
-| [Алгоритм](docs/RECOMMENDATIONS.md) | Как песни удивляют и почему не повторяются |
-| [План](docs/ROADMAP.md) | Этапы и открытые решения |
-| [Макет](docs/mockup/index.html) | Открыть в браузере, данные вымышленные. Прошлые версии: [1](docs/mockup/v1.html), [2](docs/mockup/v2.html) |
-
-## Лицензия
-
-[GPL-3.0](LICENSE). Проект не связан с Google, YouTube, Audius и Jamendo.
+[GPL-3.0](LICENSE)

@@ -109,7 +109,7 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 TextView text = new TextView(this);
                 text.setPadding(60, 120, 60, 60);
-                text.setText("Offloop не запустился.\n\n" + e.getMessage());
+                text.setText(getString(R.string.failed) + "\n\n" + e.getMessage());
                 box.addView(text);
             });
         }
@@ -137,10 +137,10 @@ public class MainActivity extends Activity {
         } else if (request == SAVE && uri != null && textToSave != null) {
             try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
                 out.write(textToSave.getBytes(StandardCharsets.UTF_8));
-                run("toast('Настройки сохранены')");
+                run("toast(L('Настройки сохранены'))");
             } catch (Exception e) {
                 Log.e("Offloop", "Файл не сохранён", e);
-                run("toast('Не получилось сохранить файл')");
+                run("toast(L('Не получилось сохранить файл'))");
             }
         } else super.onActivityResult(request, result, data);
     }
@@ -175,7 +175,7 @@ public class MainActivity extends Activity {
                 textToSave = text;
                 Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                         .setType("application/json").putExtra(Intent.EXTRA_TITLE, name);
-                try { startActivityForResult(create, SAVE); } catch (ActivityNotFoundException e) { run("toast('На телефоне нет приложения для файлов')"); }
+                try { startActivityForResult(create, SAVE); } catch (ActivityNotFoundException e) { run("toast(L('На телефоне нет приложения для файлов'))"); }
             });
         }
     }

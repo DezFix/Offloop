@@ -1,127 +1,125 @@
 import random
-from collections import Counter
-
-import pytest
 
 from offloop.core import (
-    ARTIST_GAP, DAY, History, Track, choose_next, choose_thread, difference, rest_days, resting, same, song_key,
+    DAY, FAR, History, Play, Track, anchors, artist_names, choose_next, closeness, experiment_chance, learn, rest_days, resting, song_key,
 )
 
-MOODS = ["calm", "sad", "happy", "energy", "dark", "angry"]
-GENRES = ["electro", "rock", "hiphop", "jazz", "folk", "ambient"]
+NOW = 1_000_000_000.0
 
 
-def make_pool(n=1000, artists=300, seed=1):
-    r = random.Random(seed)
-    return [
-        Track(f"t{i}", f"Song {i}", f"A{i % artists}", f"a{i % artists}", r.choice(MOODS), r.uniform(60, 180),
-              r.choice(GENRES), r.choice(["major", "minor"]), int(10 ** r.uniform(2, 6)))
-        for i in range(n)
-    ]
+def song(i, genre="rock", artist=None, title=None):
+    return Track(f"yt:{i}", title or f"Song {i}", artist or f"Artist {i}", genre=genre)
 
 
-def test_tempo_counts_double_as_same():
-    a, b, c = Track("1", "", "", tempo=70), Track("2", "", "", tempo=141), Track("3", "", "", tempo=100)
-    assert same(a, b, "tempo") and not same(a, c, "tempo")
+def play(track, ago=0, value=0.4, auto=True, by=("near",)):
+    return Play(track, NOW - ago, value, auto, by)
 
 
-def test_unknown_trait_is_never_a_thread():
-    a, b = Track("1", "", ""), Track("2", "", "")
-    assert not same(a, b, "mood")
-    assert difference(a, b) == 0
-    full = Track("3", "", "", mood="calm", tempo=90, genre="rock", mode="major")
-    poor = Track("4", "", "", genre="jazz")
-    rich = Track("5", "", "", mood="sad", tempo=150, genre="jazz", mode="minor")
-    assert difference(full, poor) < difference(full, rich)
-    assert choose_thread(a, History(), random.Random(1)) == ()
+def history(plays=(), rated=(), **extra):
+    return History(now=NOW, last={p.track.id: p.at for p in plays}, recent=list(plays), rated=list(rated), **extra)
 
 
-def test_versions_of_one_song_share_a_key():
-    a = Track("1", "Night Ferry", "X", "x")
-    assert song_key(a) == song_key(Track("2", "Night Ferry (Live) [2024]", "X", "x"))
-    assert song_key(a) == song_key(Track("3", "Night Ferry feat. Someone", "X", "x"))
-    assert song_key(a) != song_key(Track("4", "Night Ferry", "Y", "y"))
+ROCK, JAZZ = [song(i) for i in range(100)], [song(i, "jazz") for i in range(100, 200)]
+POOL = ROCK + JAZZ
 
 
-def test_rest_grows_and_respects_minimum():
-    assert [rest_days(n, 1) for n in range(7)] == [0, 3, 6, 12, 24, 48, 60]
-    assert rest_days(1, 30) == 30
-    h = History(now=40 * DAY, plays=[("old", 0), ("new", 39 * DAY)])
-    assert resting(h, 7) == {"new"}
+def test_same_song_in_other_versions():
+    assert song_key(song(1, artist="A", title="Night (Remix)")) == song_key(song(2, artist="A", title="Night feat. X"))
+    assert song_key(song(1, artist="A", title="Night")) != song_key(song(2, artist="B", title="Night"))
 
 
-@pytest.mark.parametrize("hold", [("mood",), ("tempo",), ("genre",), ("mood", "genre"), ()])
-def test_chosen_threads_survive_and_rest_changes(hold):
-    pool, rng = make_pool(), random.Random(2)
-    now, diffs = pool[0], []
-    for _ in range(100):
-        c = choose_next(now, pool, History(), hold, rng=rng)
-        assert c.by == hold and all(same(now, c.track, h) for h in hold)
-        diffs.append(difference(now, c.track, hold))
-        now = c.track
-    assert sum(diffs) / len(diffs) > 0.8
+def test_rest():
+    assert [rest_days(n, 3) for n in (0, 1, 2, 3, 9)] == [0, 3, 6, 12, 60]
+    h = History(now=NOW, last={"a": NOW - 2 * DAY, "b": NOW - 400 * DAY}, often={"a": 1})
+    assert resting(h, 3) == {"a"}
+    assert resting(h, 0) == {"a", "b"}  # никогда не повторять
 
 
-def test_power_changes_how_different_songs_are():
-    pool, mean = make_pool(), {}
-    for power in ("min", "mid", "max"):
-        rng = random.Random(3)
-        mean[power] = sum(
-            difference(pool[i], choose_next(pool[i], pool, History(), ("mood",), power, rng=rng).track, ("mood",))
-            for i in range(100)) / 100
-    assert mean["min"] < 0.35 < mean["mid"] < mean["max"]
+def test_beginning_is_only_similar_songs():
+    links = {"yt:0": {t.id: n for n, t in enumerate(ROCK[1:40])}}
+    h = history([play(ROCK[0], auto=False)])
+    for seed in range(100):
+        c = choose_next(POOL, h, links, anchors(h), "max", rng=random.Random(seed))
+        assert c.by == ("near",) and c.to == "yt:0" and c.track.id in links["yt:0"]
 
 
-def test_thread_is_released_only_when_nothing_fits():
-    now = Track("0", "Now", "N", "n", "calm", 90, "rock", "major")
-    other = Track("1", "Other", "O", "o", "calm", 170, "jazz", "minor")
-    c = choose_next(now, [now, other], History(), ("genre", "mood"))
-    assert (c.track, c.by, c.released) == (other, ("mood",), ("genre",))
-    assert choose_next(now, [now], History(), ("mood",)) is None
+def test_skipped_song_does_not_lead():
+    """Пропустили джаз посреди рока: дальше снова рок, а не соседи пропущенной песни."""
+    links = {"yt:0": {t.id: n for n, t in enumerate(ROCK[1:40])}, "yt:100": {t.id: n for n, t in enumerate(JAZZ[1:40])}}
+    h = history([play(ROCK[0], 300, auto=False), play(JAZZ[0], 0, 0.0)])
+    around = anchors(h, skipped=True)
+    assert around["yt:100"] < 0 < around["yt:0"]
+    for seed in range(50):
+        assert choose_next(POOL, h, links, around, surprise=False, rng=random.Random(seed)).track.genre == "rock"
 
 
-def test_thirty_days_without_loops():
-    """1000 песен, 30 дней по 25 песен: ни повторов до срока, ни назойливых артистов."""
-    pool, rng, h, now = make_pool(), random.Random(4), History(), None
-    last, played, threads = {}, [], []
-    for day in range(30):
-        for n in range(25):
-            h.now = day * DAY + n * 240
-            c = choose_next(now, pool, h, None, rest=7, rng=rng)
-            assert c is not None
-            if c.track.id in last:
-                assert h.now - last[c.track.id] >= 7 * DAY
-            assert c.track.artist_id not in [t.artist_id for t in played[-ARTIST_GAP:]]
-            if now:
-                assert not c.released
-                threads.append(c.by)
-                h.jumps.append((c.by, 0.4, h.now))
-            last[c.track.id] = h.now
-            played.append(c.track)
-            h.plays.append((c.track.id, h.now))
-            h.recent = played[-8:]
-            now = c.track
-    assert max(Counter(t.id for t in played).values()) <= 4
-    assert all(len(set(threads[i:i + 4])) > 1 for i in range(len(threads) - 3))
+def test_chain_remembers_the_whole_session():
+    h = history([play(song(i), 1000 - i * 200, auto=i != 0) for i in range(4)])
+    around = anchors(h)
+    assert list(around) == ["yt:3", "yt:2", "yt:1", "yt:0"]
+    assert around["yt:3"] == 1 and around["yt:0"] == 0.8  # выбранная человеком песня держит тон
+    # человек сам включил другую песню: прежний заход забыт
+    assert list(anchors(history([*h.recent, play(JAZZ[0], auto=False)]))) == ["yt:100"]
 
 
-def test_learns_which_thread_works():
-    now, rng = make_pool()[0], random.Random(5)
-    jumps = [(("mood",), 1.0, 0.0), (("tempo",), -1.0, 0.0), (("genre",), -1.0, 0.0), (("mood",), 1.0, 0.0)] * 8
-    picks = Counter(choose_thread(now, History(jumps=jumps), rng)[0] for _ in range(300))
-    assert picks["mood"] > 200
+def test_after_a_break_starts_from_favourites():
+    around = anchors(history([play(ROCK[0], 20 * 3600)]), ["yt:7"])
+    assert around["yt:7"] > around["yt:0"]
+    assert anchors(history(), ["yt:7"]) == {"yt:7": 0.7}
 
 
-def test_two_bad_jumps_make_next_one_softer():
-    now, rng = make_pool()[0], random.Random(6)
-    h = History(jumps=[(("mood",), -0.3, 0.0), (("tempo",), -0.3, 0.0)])
-    assert len(choose_thread(now, h, rng)) == 2
+def test_unanswered_experiment_does_not_lead_but_liked_one_does():
+    quiet = anchors(history([play(ROCK[0], 200), play(JAZZ[0], 0, 0, by=("try",))]))
+    assert quiet["yt:100"] < quiet["yt:0"]
+    loved = anchors(history([play(ROCK[0], 200), play(JAZZ[0], 0, 1, by=("try",))]))
+    assert loved["yt:100"] > loved["yt:0"]
 
 
-def test_taste_shifts_choice_but_keeps_surprise():
-    pool, rng = make_pool(), random.Random(7)
-    liked = [(t, 1.0, 0.0) for t in pool if t.genre == "jazz"][:20]
-    hated = [(t, -1.0, 0.0) for t in pool if t.genre == "rock"][:20]
-    h = History(taste=liked + hated)
-    got = Counter(choose_next(pool[i], pool, h, (), rng=rng).track.genre for i in range(200))
-    assert got["jazz"] > 2 * got["rock"]
+def test_taste_spreads_to_similar_songs():
+    links = {"yt:0": {"yt:1": 0, "yt:2": FAR}, "yt:100": {"yt:101": 0}}
+    taste = learn(history(rated=[(ROCK[0], 1.0, NOW), (JAZZ[0], -1.0, NOW)]), links)
+    assert taste.of(ROCK[1]) > taste.of(ROCK[2]) > taste.of(ROCK[50]) > 0 > taste.of(JAZZ[50]) > taste.of(JAZZ[1])
+    old = learn(history(rated=[(ROCK[0], 1.0, NOW - 90 * DAY)]), links)
+    assert 0 < old.of(ROCK[1]) < taste.of(ROCK[1])
+    assert closeness(0) == 1 and closeness(15) == 0.5 and closeness(FAR) < 0.15
+
+
+def test_experiments_wait_and_adapt():
+    rated = [(song(i), 0.4, NOW) for i in range(10)]
+    calm = [play(song(i), 500 - i) for i in range(4)]
+    assert experiment_chance(history(calm, rated[:3]), "max") == 0  # вкус ещё не известен
+    usual = experiment_chance(history(calm, rated), "mid")
+    assert 0 < experiment_chance(history(calm, rated), "min") < usual < experiment_chance(history(calm, rated), "max")
+    assert experiment_chance(history(calm, rated, tries=(6, 0)), "mid") > usual > experiment_chance(history(calm, rated, tries=(0, 6)), "mid")
+    assert experiment_chance(history([*calm, play(song(9), by=("try",))], rated), "max") == 0  # не два подряд
+    assert experiment_chance(history([*calm, play(song(9), value=-0.3)], rated), "max") == 0  # и не после пропуска
+
+
+def test_experiment_is_another_genre_and_avoids_disliked():
+    pool = POOL + [song(i, "pop") for i in range(200, 300)]
+    rated = [(JAZZ[n], -1.0, NOW) for n in range(6)] + [(ROCK[n], 1.0, NOW) for n in range(6)]
+    h = history([play(ROCK[0])], rated)
+    got = [choose_next(pool, h, {}, {}, surprise=True, rng=random.Random(s)) for s in range(200)]
+    assert all(c.by == ("try",) and c.track.genre != "rock" for c in got)
+    assert sum(c.track.genre == "pop" for c in got) > 170
+
+
+def test_artist_rests_and_nothing_repeats():
+    pool = [song(i, artist=f"Artist {i % 20}") for i in range(200)]
+    links = {t.id: {o.id: n for n, o in enumerate(random.Random(t.id).sample(pool, 60))} for t in pool}
+    rng, plays = random.Random(5), [play(pool[0], auto=False)]
+    for _ in range(60):
+        h = history(plays)
+        c = choose_next(pool, h, links, anchors(h), rng=rng)
+        assert c.track.id not in h.last
+        assert c.track.artist not in {p.track.artist for p in plays[-8:]}
+        plays = [*plays, play(c.track)][-100:]
+
+
+def test_same_band_in_two_alphabets():
+    assert artist_names(song(1, artist="Кино")) == artist_names(song(2, artist="KINO"))
+    assert artist_names(song(1, artist="A, B")) & artist_names(song(2, artist="B"))
+
+
+def test_empty_pool():
+    assert choose_next([], history(), {}, {}) is None

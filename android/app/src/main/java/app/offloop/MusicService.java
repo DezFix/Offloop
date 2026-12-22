@@ -69,7 +69,7 @@ public class MusicService extends Service {
     }
 
     @Override public void onCreate() {
-        getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(CHANNEL, "Музыка", NotificationManager.IMPORTANCE_LOW));
+        getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(CHANNEL, getString(R.string.music), NotificationManager.IMPORTANCE_LOW));
         awake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "offloop:music");
         awake.setReferenceCounted(false);
         session = new MediaSession(this, "Offloop");
@@ -137,9 +137,9 @@ public class MusicService extends Service {
         Notification note = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.note).setLargeIcon(cover).setContentTitle(title).setContentText(artist)
                 .setContentIntent(open).setVisibility(Notification.VISIBILITY_PUBLIC).setOngoing(playing).setShowWhen(false)
-                .addAction(button(R.drawable.prev, "Предыдущая", PREV))
-                .addAction(playing ? button(R.drawable.pause, "Пауза", TOGGLE) : button(R.drawable.play, "Играть", TOGGLE))
-                .addAction(button(R.drawable.next, "Следующая", NEXT))
+                .addAction(button(R.drawable.prev, getString(R.string.previous), PREV))
+                .addAction(playing ? button(R.drawable.pause, getString(R.string.pause), TOGGLE) : button(R.drawable.play, getString(R.string.play), TOGGLE))
+                .addAction(button(R.drawable.next, getString(R.string.next), NEXT))
                 .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0, 1, 2))
                 .build();
         if (Build.VERSION.SDK_INT >= 29) startForeground(NOTE, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);

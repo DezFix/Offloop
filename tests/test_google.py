@@ -1,0 +1,249 @@
+"""Синхронизация с подделанным сервером Google: он помнит любимое и плейлисты, как настоящий."""
+
+import pytest
+
+from offloop.app import create_app
+from offloop.db import Store
+from offloop.google import MANY, SETTLE, Google, merge, seconds, to_song
+from offloop.youtube import parse
+
+HEAD = {"X-Offloop": "1"}
+
+
+def video(i, music=True, topic=True):
+    return {"id": i, "snippet": {"title": f"Song {i}", "channelTitle": f"Artist {i}" + " - Topic" * topic, "channelId": "UC" + i,
+                                 "categoryId": "10" if music else "27", "thumbnails": {}}, "contentDetails": {"duration": "PT3M20S"}}
+
+
+class Answer:
+    def __init__(self, code=200, data=None):
+        self.status_code, self.data, self.content = code, data, data is not None
+
+    def json(self):
+        return self.data
+
+
+def refuse(code, reason):
+    return Answer(code, {"error": {"errors": [{"reason": reason}]}})
+
+
+class Cloud:
+    def __init__(self):
+        self.likes, self.lists, self.names, self.lectures = [], {}, {}, set()
+        self.quota, self.waiting, self.rows, self.writes = 10**6, 1, 0, 0
+        self.hide_likes = set()
+
+    def post(self, url, data, timeout):
+        if url.endswith("device/code"):
+            return Answer(data={"device_code": "d", "user_code": "ABCD-EFGH", "verification_url": "https://www.google.com/device", "interval": 0})
+        if url.endswith("revoke"):
+            return Answer()
+        if data["grant_type"] == "refresh_token":
+            return Answer(data={"access_token": "a"} if data["refresh_token"] == "r" else {"error": "invalid_grant"})
+        self.waiting -= 1
+        return Answer(data={"error": "authorization_pending"} if self.waiting >= 0 else {"access_token": "a", "refresh_token": "r"})
+
+    def request(self, method, url, params, json, timeout, headers):
+        what = url.split("/v3/")[1]
+        if method != "GET":
+            self.quota -= 50
+            self.writes += 1
+            if self.quota < 0:
+                return refuse(403, "quotaExceeded")
+        if what == "channels":
+            return Answer(data={"items": [{"snippet": {"title": "Me"}}]})
+        if what == "videos/getRating":
+            return Answer(data={"items": [{"videoId": i, "rating": "like" if i in self.likes else "none"} for i in params["id"].split(",")]})
+        if what == "videos/rate":
+            self.likes = [i for i in self.likes if i != params["id"]] + [params["id"]] * (params["rating"] == "like")
+            return Answer(204)
+        if what == "videos":
+            ids = [i for i in self.likes if i not in self.hide_likes] if "myRating" in params else params["id"].split(",")
+            start = int(params.get("pageToken", 0))
+            page = {"items": [video(i, i not in self.lectures) for i in ids[start : start + 50]]}
+            return Answer(data=page | ({"nextPageToken": str(start + 50)} if start + 50 < len(ids) else {}))
+        if what == "playlists" and method == "POST":
+            rid = f"PL{len(self.names)}"
+            self.names[rid], self.lists[rid] = json["snippet"]["title"], []
+            assert json["status"]["privacyStatus"] == "private"
+            return Answer(data={"id": rid})
+        if what == "playlists":
+            return Answer(data={"items": [{"id": r, "snippet": {"title": n}, "contentDetails": {"itemCount": len(self.lists[r])}} for r, n in self.names.items()]})
+        if method == "POST":
+            self.rows += 1
+            self.lists[json["snippet"]["playlistId"]].append((f"row{self.rows}", json["snippet"]["resourceId"]["videoId"]))
+            return Answer(data={"id": "x"})
+        if method == "DELETE":
+            for rows in self.lists.values():
+                rows[:] = [x for x in rows if x[0] != params["id"]]
+            return Answer(204)
+        return Answer(data={"items": [{"id": row, "contentDetails": {"videoId": i}} for row, i in self.lists[params["playlistId"]]]})
+
+    def put(self, rid, name, ids):
+        self.names[rid], self.lists[rid] = name, [(f"{rid}-{i}", i) for i in ids]
+
+
+@pytest.fixture
+def env(tmp_path):
+    store, cloud = Store(tmp_path / "t.db"), Cloud()
+    g = Google(store, cloud)
+    store.set_google(client_id="c", client_secret="s", refresh="r")
+    yield store, cloud, g
+    store.close()
+
+
+def song(store, i):
+    store.save_tracks([parse({"videoId": i, "title": i, "artists": [{"name": i, "id": "UC"}], "length": "3:00", "videoType": "MUSIC_VIDEO_TYPE_ATV"})])
+    return "yt:" + i
+
+
+def liked(store):
+    return {t["id"][3:] for t in store.marked("like")}
+
+
+def items(store, name):
+    return [t["id"][3:] for p in store.playlists() if p["name"] == name for t in p["tracks"]]
+
+
+def later(store):
+    """Прошло время: Google уже точно показал всё записанное."""
+    with store.db as db:
+        db.execute("UPDATE google_base SET at=at-?", (SETTLE,))
+
+
+def test_merge():
+    old = dict.fromkeys("abcd", 0.0)
+    assert merge(set("abx"), set("acy"), old, 10**6) == {"push": {"x"}, "unpush": {"c"}, "pull": {"y"}, "unpull": {"b"}}
+    assert merge({"a"}, set(), {"a": 10**6}, 10**6)["unpull"] == set()  # только что добавлено, Google ещё не показывает
+    assert merge(set("ab"), set("bc"), {}, 0) == {"push": {"a"}, "unpush": set(), "pull": {"c"}, "unpull": set()}
+
+
+def test_song_from_api():
+    assert (seconds("PT1H2M3S"), seconds("PT45S"), seconds("")) == (3723, 45, 0)
+    assert to_song(video("a"))["artist"] == "Artist a"
+    clip = video("b", topic=False)
+    clip["snippet"]["title"] = "Band - Hit (Official Video)"
+    assert (to_song(clip)["artist"], to_song(clip)["title"]) == ("Band", "Hit")
+
+
+def test_sign_in(env):
+    store, cloud, g = env
+    store.set_google(refresh="")
+    g.connect()
+    assert g.status()["code"] == "ABCD-EFGH" and not g.poll()
+    assert g.poll() and store.google("refresh") == "r" and g.status()["code"] is None
+
+
+def test_first_sync_joins_both_sides_and_deletes_nothing(env):
+    store, cloud, g = env
+    cloud.likes, cloud.lectures = ["a", "b", "talk"], {"talk"}
+    cloud.put("P1", "Утро", ["m", "n"])
+    cloud.put("P2", "Лекции", ["talk"])
+    store.set_mark(song(store, "x"), "like", True)
+    twin = store.add_playlist("утро")
+    store.set_item(twin, song(store, "z"), True)
+    mine = store.add_playlist("Моё")
+    store.set_item(mine, song(store, "q"), True)
+    g.sync()
+    assert g.error == "" and liked(store) == {"a", "b", "x"} and set(cloud.likes) == {"a", "b", "talk", "x"}
+    assert set(items(store, "Утро")) == {"m", "n", "z"} and [i for _, i in cloud.lists["P1"]] == ["m", "n", "z"]
+    assert "Лекции" not in {p["name"] for p in store.playlists()}
+    made = next(r for r, n in cloud.names.items() if n == "Моё")
+    assert [i for _, i in cloud.lists[made]] == ["q"]
+    before = cloud.writes
+    g.sync()
+    assert cloud.writes == before  # повторная сверка ничего не меняет
+
+
+def test_changes_go_both_ways(env):
+    store, cloud, g = env
+    cloud.likes = ["a", "b", "c"]
+    cloud.put("P1", "Утро", ["m", "n", "o"])
+    g.sync()
+    later(store)
+    store.set_mark("yt:a", "like", False)
+    cloud.likes.remove("b")
+    playlist = store.playlists()[0]["id"]
+    store.set_item(playlist, "yt:m", False)
+    cloud.lists["P1"] = [x for x in cloud.lists["P1"] if x[1] != "n"] + [("new", "p")]
+    cloud.names["P1"] = "Вечер"
+    g.sync()
+    assert liked(store) == {"c"} == set(cloud.likes)
+    assert items(store, "Вечер") == ["o", "p"] and [i for _, i in cloud.lists["P1"]] == ["o", "p"]
+
+
+def test_short_answer_from_google_does_not_delete_likes(env):
+    store, cloud, g = env
+    cloud.likes = ["a", "b"]
+    g.sync()
+    later(store)
+    cloud.hide_likes = {"a"}  # песня в любимом, но в списке её нет
+    g.sync()
+    assert liked(store) == {"a", "b"}
+
+
+def test_mass_deletion_waits_for_yes(env):
+    store, cloud, g = env
+    cloud.likes = [f"s{i}" for i in range(MANY + 40)]
+    g.sync()
+    assert len(liked(store)) == MANY + 40
+    later(store)
+    cloud.likes = []
+    g.sync()
+    assert len(liked(store)) == MANY + 40 and g.asks["count"] == MANY + 40 and cloud.likes == []
+    g.sync(force=True)
+    assert liked(store) == set() and g.asks is None
+
+
+def test_deleted_playlist_survives_on_the_other_side(env):
+    store, cloud, g = env
+    cloud.put("P1", "Один", ["m"])
+    cloud.put("P2", "Два", ["n"])
+    g.sync()
+    store.drop_playlist(next(p["id"] for p in store.playlists() if p["name"] == "Один"))
+    del cloud.names["P2"], cloud.lists["P2"]
+    for _ in range(2):
+        g.sync()
+    assert [p["name"] for p in store.playlists()] == ["Два"] and list(cloud.names) == ["P1"] and cloud.lists["P1"]
+
+
+def test_quota_stops_and_continues_tomorrow(env):
+    store, cloud, g = env
+    for i in "abcde":
+        store.set_mark(song(store, i), "like", True)
+    cloud.quota = 100
+    g.sync()
+    assert "лимит" in g.error and len(cloud.likes) == 2
+    cloud.quota = 10**6
+    g.sync()
+    assert set(cloud.likes) == set("abcde") and g.error == ""
+
+
+def test_forgotten_sign_in_asks_again(env):
+    store, _, g = env
+    store.set_google(refresh="old")
+    g.sync()
+    assert "ещё раз" in g.error and not g.status()["on"]
+
+
+def test_known_songs_are_not_offered_as_new(env):
+    store, cloud, g = env
+    cloud.likes = ["a"]
+    cloud.put("P1", "Утро", ["m"])
+    g.sync()
+    assert {"yt:a", "yt:m"} <= store.for_algorithm([]).last.keys()
+
+
+def test_http(env):
+    store, _, g = env
+    http = create_app(store, google=g, background=False).test_client()
+    bad = http.post("/api/google/client", json={"id": "x", "secret": "y"}, headers=HEAD)
+    assert bad.status_code == 400
+    ok = http.post("/api/google/client", json={"id": "1-a.apps.googleusercontent.com", "secret": "GOCSPX-abcdefghij"}, headers=HEAD).json
+    assert ok["client"] and not ok["on"] and "GOCSPX" not in str(ok)
+    assert http.post("/api/google/connect", json={}, headers=HEAD).json["code"] == "ABCD-EFGH"
+    assert "GOCSPX" not in http.get("/api/state").text
+    http.patch("/api/settings", json={"lang": "en"}, headers=HEAD)
+    assert 'data-lang="en"' in http.get("/").text
+    r = http.patch("/api/settings", json={"bands": [1] * 9, "width": 201}, headers=HEAD).json
+    assert r["ignored"] == ["bands", "width"]
