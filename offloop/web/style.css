@@ -108,7 +108,7 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radiu
 /* Приложение */
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--text);font:400 15px/1.4 Onest,"Segoe UI",system-ui,sans-serif;overflow:hidden}
-#app{height:100dvh;display:flex;flex-direction:column;background:var(--bg)}
+#app{position:relative;overflow:hidden;height:100dvh;display:flex;flex-direction:column;background:var(--bg)}
 .pc .body{grid-template-columns:minmax(180px,220px) minmax(0,1fr) minmax(250px,320px)}
 .pc.noright .body{grid-template-columns:minmax(180px,220px) minmax(0,1fr)}
 .pc main>*{max-width:1000px}
@@ -136,8 +136,8 @@ dialog h2{margin:0 0 8px} dialog .ft{display:flex;flex-wrap:wrap;gap:10px;margin
 /* Карточка песни */
 .open{display:block;width:100%;border-radius:10px;overflow:hidden} .open img{transition:transform .4s,filter .3s} .open:hover img{transform:scale(1.04);filter:brightness(1.08)}
 button.np{flex:1;text-align:left;border-radius:8px} .dock button.np:hover b{text-decoration:underline;text-underline-offset:3px}
-.full .bg{position:absolute;inset:-60px;z-index:-1;overflow:hidden;pointer-events:none;-webkit-mask:linear-gradient(#000 30%,transparent 95%);mask:linear-gradient(#000 30%,transparent 95%)}
-.full .bg img{width:100%;height:100%;aspect-ratio:auto;filter:blur(60px) brightness(.4) saturate(1.3);transform:scale(1.2)}
+.full .bg{position:absolute;inset:0;z-index:-1;overflow:hidden;pointer-events:none} .full .bg canvas{width:100%;height:100%;opacity:.28}
+.full .bg::after{content:"";position:absolute;inset:0;background:linear-gradient(#17151f,transparent 16%,transparent 40%,#17151f 94%)}
 .cover{border-radius:12px;box-shadow:0 18px 44px rgb(0 0 0/.45);transition:scale .45s cubic-bezier(.2,.8,.2,1)} .paused .cover{scale:.94}
 .phone .full .cover{width:min(100%,270px);margin:0 auto}
 .panel{margin-top:14px;min-width:0} .rgt,.lft{min-width:0} .full h2{margin:22px 0 10px;font-size:17px}
@@ -175,3 +175,8 @@ button{transition:background-color .18s,color .18s,border-color .18s,opacity .18
 .note{margin:12px 0;padding:12px 14px;border-radius:8px;background:var(--card);border-left:3px solid var(--hot)} .note .chip{margin-top:10px}
 .code{margin-top:16px;padding:18px;border-radius:12px;background:var(--card)} .code b{display:block;margin:12px 0;font-size:34px;font-weight:700;letter-spacing:.06em;user-select:all}
 .lnk{display:inline-flex;align-items:center;text-decoration:none;flex:none}
+
+/* Телефон: без полос прокрутки и чужой подсветки нажатия */
+.phone ::-webkit-scrollbar{display:none} button,a{-webkit-tap-highlight-color:transparent}
+.phone .tr>button:active,.phone .sec:active,.phone .cv:active,.phone .tile:active{background:var(--hover);border-radius:8px}
+.phone .full .cover{touch-action:pan-y} .phone .mini{touch-action:none} .mini .ib{width:40px}

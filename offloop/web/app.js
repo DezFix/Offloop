@@ -339,25 +339,80 @@ for (const k of ["wheel", "touchmove"]) document.addEventListener(k, () => hands
 
 // ---------- движение. Решает переключатель в настройках: автор просил анимации, хотя в Windows они выключены
 const calm = () => !cfg.motion;
-const move = (e, frames, ms = 280, delay = 0) => e && !calm() ? e.animate(frames, {duration: ms, delay, easing: "cubic-bezier(.2,.8,.2,1)", fill: "both"}) : null;
-// по таймеру, а не по событию: при погашенном экране анимации не заканчиваются
-const free = (x, then) => { if (x) setTimeout(() => { then?.(); x.cancel(); }, x.effect.getComputedTiming().endTime); else then?.(); };
-const rise = l => [...l].slice(0, 14).forEach((e, i) => free(move(e, [{opacity: 0, transform: "translateY(14px)"}, {opacity: 1, transform: "none"}], 320, i * 28)));
-const pop = e => free(move(e, [{transform: "scale(1)"}, {transform: "scale(1.35)"}, {transform: "scale(1)"}], 360));
-const swap = e => free(move(e, [{opacity: 0, transform: "scale(.92)"}, {opacity: 1, transform: "none"}], 420));
-function showFull(full, on, from) {
+// Появление само заканчивается обычным видом, таймер ему не нужен: на медленном телефоне он обрывал бы показ
+const move = (e, frames, ms = 280, delay = 0, fill = "backwards") => e && !calm() ? e.animate(frames, {duration: ms, delay, easing: "cubic-bezier(.2,.8,.2,1)", fill}) : null;
+// Исчезновение: спрятать, когда закончится. При погашенном экране оно не закончится, поэтому есть запас
+function after(x, then) {
+  let done = false; const end = () => { if (!done) { done = true; then(); x?.cancel(); } };
+  if (x) { x.onfinish = end; setTimeout(end, 1500); } else end();
+}
+const rise = l => [...l].slice(0, 14).forEach((e, i) => move(e, [{opacity: 0, transform: "translateY(18px)"}, {opacity: 1, transform: "none"}], 340, i * 30));
+const pop = e => move(e, [{transform: "scale(1)"}, {transform: "scale(1.35)"}, {transform: "scale(1)"}], 360);
+const swap = e => move(e, [{opacity: 0, transform: "scale(.88)"}, {opacity: 1, transform: "none"}], 420);
+const fly = (a, b) => ({transformOrigin: "0 0", transform: `translate(${a.x - b.x}px,${a.y - b.y}px) scale(${a.width / b.width})`});
+function showFull(full, on, from) { // обложка вырастает из маленькой и возвращается в неё, одинаково на ПК и телефоне
   if (!!full.on === on) return;
   full.on = on;
+  const drop = full.drop || 0; full.drop = 0;
+  if (on) full.hidden = false;
+  const pic = $(".cover", full), big = pic?.getBoundingClientRect(), can = from?.width && big?.width;
   if (on) {
-    full.hidden = false;
-    free(move(full, small.matches ? [{transform: "translateY(100%)"}, {transform: "none"}] : [{opacity: 0}, {opacity: 1}], 340));
-    const pic = $(".cover", full), to = pic?.getBoundingClientRect(); // обложка вырастает из маленькой
-    if (!small.matches && from?.width && to?.width) free(move(pic, [{transformOrigin: "0 0", transform: `translate(${from.x - to.x}px,${from.y - to.y}px) scale(${from.width / to.width})`}, {transformOrigin: "0 0", transform: "none"}], 420));
-  } else {
-    const x = move(full, small.matches ? [{transform: "none"}, {transform: "translateY(100%)"}] : [{opacity: 1}, {opacity: 0}], 220), end = () => { full.hidden = !full.on; };
-    free(x, end);
+    full.style.transform = "";
+    move(full, [{opacity: 0}, {opacity: 1}], 300);
+    if (can) move(pic, [fly(from, big), {transformOrigin: "0 0", transform: "none"}], 460);
+    rise($$(".tt,.con,.tabc,.panel", full));
+  } else if (drop) after(move(full, [{transform: `translateY(${drop}px)`}, {transform: "translateY(100%)"}], 240, 0, "both"), () => { full.hidden = !full.on; full.style.transform = ""; });
+  else {
+    if (can) after(move(pic, [{transformOrigin: "0 0", transform: "none"}, fly(from, big)], 300, 0, "both"), () => {});
+    after(move(full, [{opacity: 1}, {opacity: 0}], 300, 0, "both"), () => { full.hidden = !full.on; });
   }
 }
+// Размытый фон: крошечная копия обложки, растянутая на экран. Настоящее размытие телефону не по силам
+function backdrop(box, src) {
+  if (box.src === src) return;
+  box.src = src;
+  const x = new Image();
+  x.onload = () => {
+    if (box.src !== src) return;
+    const tiny = document.createElement("canvas"), c = document.createElement("canvas"); tiny.width = tiny.height = 6; c.width = c.height = 64;
+    const t = tiny.getContext("2d"), g = c.getContext("2d"); t.imageSmoothingQuality = g.imageSmoothingQuality = "high";
+    t.drawImage(x, 0, 0, 6, 6); g.drawImage(tiny, 0, 0, 64, 64);
+    box.replaceChildren(c);
+  };
+  x.src = src;
+}
+
+// ---------- жесты на телефоне: карточку можно смахнуть вниз, песню вбок, мини-плеер вверх
+let drag = null;
+document.addEventListener("touchstart", e => {
+  drag = null;
+  const x = e.target, full = $(".full");
+  if (!small.matches || e.touches.length > 1 || x.matches("input")) return;
+  const zone = x.closest(".mini") || (x.closest(".full") && (x.closest(".cover") || full.scrollTop <= 0) ? full : null);
+  if (zone) drag = {zone, mini: zone !== full, cover: !!x.closest(".cover,.mini"), x: e.touches[0].clientX, y: e.touches[0].clientY, at: Date.now(), dir: "", d: 0};
+}, {passive: true});
+document.addEventListener("touchmove", e => {
+  if (!drag) return;
+  const dx = e.touches[0].clientX - drag.x, dy = e.touches[0].clientY - drag.y, g = drag;
+  if (!g.dir) {
+    if (Math.hypot(dx, dy) < 9) return;
+    g.dir = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+    if (g.dir === "x" ? !g.cover : g.mini ? dy > 0 : dy < 0 || $(".full").scrollTop > 0) { drag = null; return; } // это обычная прокрутка
+    g.what = g.dir === "y" ? (g.mini ? null : g.zone) : $(g.mini ? ".np" : ".cover", g.zone);
+  }
+  if (e.cancelable) e.preventDefault();
+  g.d = g.dir === "x" ? dx : dy;
+  if (g.what) g.what.style.transform = g.dir === "x" ? `translateX(${dx}px)` : `translateY(${Math.max(0, dy)}px)`;
+}, {passive: false});
+function release(e) {
+  const g = drag; drag = null;
+  if (!g?.dir) return;
+  const far = e.type === "touchend" && (Math.abs(g.d) > 90 || (Math.abs(g.d) > 30 && Date.now() - g.at < 250)), was = g.what?.style.transform;
+  if (g.dir === "y" && far && (g.mini ? g.d < 0 : g.d > 0)) { if (!g.mini) g.zone.drop = g.d; return act("full"); }
+  if (g.what) { g.what.style.transform = ""; if (!far) move(g.what, [{transform: was}, {transform: "none"}], 260); }
+  if (g.dir === "x" && far) act(g.d < 0 ? "next" : "prev");
+}
+document.addEventListener("touchend", release); document.addEventListener("touchcancel", release);
 
 // ---------- страницы
 const uniq = l => [...new Map([...l].reverse().map(t => [t.id, t])).values()].reverse();
@@ -535,7 +590,7 @@ function fill(e, html) {
   if (inside) $(inside, e)?.focus({preventScroll: true});
   return true;
 }
-let pageKey = "";
+let pageKey = "", shown = "";
 const FULL = () => `<div class="full" role="dialog" aria-label="${L("Песня")}" hidden><div class="bg"></div><div class="hd"></div><div class="two"><section class="lft"><div class="art"></div><div class="tt"></div><div class="con"></div></section><section class="rgt"><div class="tabc"></div><div class="panel"></div></section></div></div>`;
 function render() {
   if (!S) return;
@@ -567,13 +622,13 @@ function render() {
   } else {
     const mini = $(".mini");
     mini.hidden = !t;
-    if (t) fill(mini, `${b("full", "", "np", img(t) + two(t), `${L("Открыть плеер:")} ` + t.title)}${playB()}${b("next", "", "ib", ic("next", "f"), L("Следующая"))}<i data-t="line"></i>`);
+    if (t) fill(mini, `${b("full", "", "np", img(t) + two(t), `${L("Открыть плеер:")} ` + t.title)}${like(t)}${playB()}${b("next", "", "ib", ic("next", "f"), L("Следующая"))}<i data-t="line"></i>`);
     fill($(".tabs"), NAV.map(n => b("go", n[0], onNav(n[0]), ic(n[0]) + n[1])).join(""));
   }
   $$(kind === "pc" ? ".body" : "main,.mini,.tabs").forEach(e => e.inert = open);
   if (open) {
     loadAbout(t);
-    fill($(".bg", full), `<img src="${esc(t.art || blank(t))}" alt="">`);
+    backdrop($(".bg", full), t.art || blank(t));
     fill($(".hd", full), `${b("full", "", "ib", ic("down"), L("Свернуть"))}<span class="m">${ctx ? L("Плейлист «") + esc(list(ctx.p)?.name) + L("»") : cur.by?.includes("try") ? L("Эксперимент: понравится?") : L("Сейчас играет")}</span>${add(t)}`);
     if (fill($(".art", full), `<img class="cover" src="${esc((t.art || blank(t)).replace("=w480-h480", "=w800-h800"))}" data-id="${esc(t.id)}" alt="">`) && full.on) swap($(".cover", full));
     fill($(".tt", full), kind === "pc" ? `<div class="row">${`<div>${name}</div>`}${like(t)}</div>` : name);
@@ -581,9 +636,10 @@ function render() {
     fill($(".tabc", full), cardTabs());
     const panel = $(".panel", full), k = view.card + t.id;
     fill(panel, CARD[view.card](t));
-    if (panel.key !== k) { panel.key = k; panel.scrollTop = 0; lineNow = -1; free(move(panel, [{opacity: 0, transform: "translateY(10px)"}, {opacity: 1, transform: "none"}], 260)); }
+    if (panel.key !== k) { panel.key = k; panel.scrollTop = 0; lineNow = -1; move(panel, [{opacity: 0, transform: "translateY(10px)"}, {opacity: 1, transform: "none"}], 260); }
   }
   showFull(full, open, from);
+  if (t && shown !== t.id) { if (shown) { swap($(".np img")); rise($$(".np>span")); } shown = t.id; } // сменилась песня
   document.title = t && playing ? `${t.title} · ${t.artist}` : "Offloop";
   if (navigator.mediaSession) navigator.mediaSession.playbackState = playing ? "playing" : "paused";
   tellPhone(); tick();
@@ -628,7 +684,7 @@ async function mark(kind, t, on) {
   await api(on ? "PUT" : "DELETE", `marks/${kind}/${encodeURIComponent(t.id)}`);
 }
 const ACT = {
-  go(v) { view.v = v; view.full = false; view.sec = ""; rec = null; if (v === "find" && view.genre) { view.genre = ""; view.list = null; found.lists = []; } },
+  go(v) { setTimeout(() => $$(`nav [data-v="${v}"] .i`).forEach(pop)); view.v = v; view.full = false; view.sec = ""; rec = null; if (v === "find" && view.genre) { view.genre = ""; view.list = null; found.lists = []; } },
   pl(v) { view.v = "pl"; view.p = +v; }, tab(v) { view.tab = v; }, full() { view.full = !view.full; },
   genre(v) { view.genre = v; view.list = null; view.q = ""; found.tracks = null; found.lists = []; search(0); },
   card(v) { view.card = v; }, more() { view.more = !view.more; }, line(v) { handsOn = 0; seek(+v); if (!playing) resume(); },

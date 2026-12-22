@@ -64,6 +64,9 @@ public class MainActivity extends Activity {
 
         web = new PlayerView(this);
         web.setBackgroundColor(getColor(R.color.night));
+        web.setVerticalScrollBarEnabled(false);
+        web.setHorizontalScrollBarEnabled(false);
+        web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setMediaPlaybackRequiresUserGesture(false);
         web.getSettings().setAllowFileAccess(false);

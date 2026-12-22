@@ -84,7 +84,14 @@ def main(apk):
     page.js("act('wow')")
     spot = "playing && el().currentTime"
     wait("звук", lambda: (page.js(spot) or 0) > 2, 40)
-    page.js("view.full = true, render()")
+    # карточка должна появляться плавно: ловим промежуточные кадры
+    seen = page.js("""new Promise(done => {
+      act('full'); const seen = [], until = performance.now() + 6000, f = $('.full');
+      const step = () => { seen.push(+getComputedStyle(f).opacity); performance.now() > until || (seen.length > 1 && !f.getAnimations().length) ? done(seen) : requestAnimationFrame(step); };
+      requestAnimationFrame(step);
+    })""")
+    print("кадры появления карточки:", [round(x, 2) for x in seen], flush=True)
+    assert any(0 < x < 1 for x in seen), "анимации не видно"
     time.sleep(3)
     shot("2-player")
 
