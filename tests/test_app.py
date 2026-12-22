@@ -50,7 +50,8 @@ class Fake:
 @pytest.fixture
 def env(tmp_path):
     store, source = Store(tmp_path / "t.db"), Fake()
-    yield create_app(store, source, background=False).test_client(), store, source
+    store.save_settings({"sources": ["audius"], "rest": 7})
+    yield create_app(store, {"audius": source}, background=False).test_client(), store, source
     store.close()
 
 

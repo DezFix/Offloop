@@ -6,7 +6,7 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "
 const fmt = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
 const cap = s => s[0].toUpperCase() + s.slice(1);
 
-const NAME = {mood: "настроение", tempo: "темп", genre: "жанр"}, KEYS = Object.keys(NAME);
+const NAME = {near: "похожесть", mood: "настроение", tempo: "темп", genre: "жанр"}, KEYS = () => Object.keys(NAME).filter(k => k !== "tempo" || cfg.sources.includes("audius")); // темп знает только Audius
 const GENRE = {electronic: "Электроника", hiphop: "Хип-хоп", rock: "Рок", pop: "Поп", soul: "Соул и фанк", jazz: "Джаз и блюз", folk: "Фолк", ambient: "Эмбиент", classical: "Классика", world: "Музыка мира"};
 const GCOL = ["#7b4bb7", "#8a6414", "#b84a33", "#b03a62", "#9a4a1f", "#3565a8", "#4d7a2a", "#26736b", "#5a5470", "#a3455a"];
 
@@ -36,7 +36,7 @@ function tellPhone(now) {
 }
 // Кнопка «Назад» на телефоне. false: возвращаться некуда, приложение сворачивается
 function goBack() {
-  if (dlg().open) dlg().close(); else if (view.full) view.full = false; else if (view.sec) view.sec = ""; else if (view.genre) view.genre = "";
+  if (dlg().open) dlg().close(); else if (view.full) view.full = false; else if (view.sec) view.sec = ""; else if (view.v === "find" && view.list) { ACT.genre(view.genre); return render(), true; } else if (view.genre) view.genre = "";
   else if (view.v === "pl") view.v = "lib"; else if (view.v !== "home") view.v = "home"; else return false;
   render(); return true;
 }
@@ -44,8 +44,8 @@ function goBack() {
 // ---------- состояние
 let S = null, cfg = {}, cur = null, nxt = null, picking = null, pickError = null, peek = false, ctx = null;
 let playing = false, left = 0, sleep = "0", rec = null, fresh = [], past = [], fails = 0;
-const view = {v: "home", tab: "pl", p: null, sec: "", q: "", genre: "", full: false};
-const found = {tracks: null, error: "", busy: false};
+const view = {v: "home", tab: "pl", p: null, sec: "", q: "", genre: "", list: null, full: false};
+const found = {tracks: null, lists: [], error: "", busy: false};
 const T = new Map(); // все песни, которые показаны на экране
 const know = l => { l.forEach(t => T.set(t.id, t)); return l; };
 const has = (l, id) => l.some(t => t.id === id);
@@ -246,12 +246,12 @@ const add = t => b("add", t.id, "ib", ic("plus"), "Добавить в плей�
 const ctl = () => `<div class="ctl">${b("ban", "", "ib", ic("no"), "Больше не включать", !cur)}${b("prev", "", "ib", ic("prev", "f"), "Предыдущая", !cur)}${playB()}${b("next", "", "ib", ic("next", "f"), "Следующая")}${cur ? like(cur.track) : b("", "", "ib", ic("heart"), "В любимое", true)}</div>`;
 const bar = () => `<div class="time"><span data-t="cur"></span><input type="range" data-t="seek" min="0" max="${cur?.track.duration || 1}" aria-label="Позиция в песне" ${cur ? "" : "disabled"}><span>${fmt(cur?.track.duration || 0)}</span></div>`;
 const row1 = (t, act = "play", v = t.id, sub) => `<li class="tr ${t.id === cur?.track.id ? "on" : ""}">${b(act, v, "", img(t) + two(t, sub))}${add(t)}${like(t)}</li>`;
-const link = t => t.link?.startsWith("https://audius.co/") ? `<a class="src" href="${esc(t.link)}" target="_blank" rel="noreferrer">Страница песни в Audius</a>` : "";
+const link = t => /^https:\/\/(audius\.co|music\.youtube\.com)\//.test(t.link || "") ? `<a class="src" href="${esc(t.link)}" target="_blank" rel="noreferrer">Открыть в ${t.id.startsWith("yt:") ? "YouTube Music" : "Audius"}</a>` : "";
 
 function nextCard() {
   const q = queued();
   if (q) return `<div class="next"><div class="row">${img(q.t)}${two(q.t)}</div><p class="m s keep">Играет плейлист «${esc(list(ctx.p).name)}»</p>${b("wow", "", "chip", "Лучше удиви меня")}</div>`;
-  const chips = `<p class="m s keep">Что оставить от этой песни?</p><div class="chips">${tabB("hold", "auto", cfg.hold === null, "Само")}${KEYS.map(k => tabB("hold", k, !!cfg.hold?.includes(k), cap(NAME[k]))).join("")}</div>`;
+  const chips = `<p class="m s keep">Что оставить от этой песни?</p><div class="chips">${tabB("hold", "auto", cfg.hold === null, "Само")}${KEYS().map(k => tabB("hold", k, !!cfg.hold?.includes(k), cap(NAME[k]))).join("")}</div>`;
   if (pickError) return `<div class="next"><p>${pickError.name === "empty" ? "Нечего включить: все жанры выключены или песни отдыхают." : esc(pickError.message)}</p><div class="lk">${b("repick", "", "", "Попробовать снова")}${b("sec", "wow", "", "Жанры")}</div></div>`;
   const by = nxt?.by.map(k => NAME[k]).join(" и ");
   const face = nxt && peek ? img(nxt.track) + two(nxt.track) : `<div class="q">${ic("dice")}</div><span><b class="w6">Сюрприз</b><span class="m s blk">${!nxt ? "Подбираю…" : by ? "Общее с этой: " + by : "Совсем другая песня"}</span></span>`;
@@ -293,10 +293,12 @@ const PAGE = {
 };
 function results() {
   if (!view.q && !view.genre) return `<div class="gen">${S.genres.map((g, i) => `<button data-a="genre" data-v="${g}" style="background:${GCOL[i]}">${GENRE[g]}</button>`).join("")}</div>`;
-  const head = view.genre ? b("genre", "", "backb", ic("down", "left") + "Все жанры") + `<h2 style="margin-top:0">${GENRE[view.genre]}</h2>` : "";
+  const head = view.list ? b("genre", view.genre, "backb", ic("down", "left") + GENRE[view.genre]) + `<h2 style="margin-top:0">${esc(view.list.title)}</h2>`
+    : view.genre ? b("genre", "", "backb", ic("down", "left") + "Все жанры") + `<h2 style="margin-top:0">${GENRE[view.genre]}</h2>` : "";
+  const shelf = !view.list && found.lists.length ? `<div class="shelf">${found.lists.map(p => b("ytlist", p.id, "cv", (p.art ? `<img src="${esc(p.art)}" alt="" loading="lazy">` : `<span class="noart">${ic("lib")}</span>`) + `<span><b class="el">${esc(p.title)}</b></span>`)).join("")}</div><h2>Песни</h2>` : "";
   if (found.busy) return head + '<p class="empty">Ищу…</p>';
   if (found.error) return head + `<p class="empty">${esc(found.error)}</p>`;
-  return head + (found.tracks?.length ? `<ul>${found.tracks.map(t => row1(t)).join("")}</ul>` : '<p class="empty">Ничего не нашлось. В Audius в основном независимые артисты, попробуй другое название.</p>');
+  return head + shelf + (found.tracks?.length ? `<ul>${found.tracks.map(t => row1(t)).join("")}</ul>` : '<p class="empty">Ничего не нашлось. Попробуй другое название.</p>');
 }
 let searchTimer, searchNo = 0;
 function search(wait) {
@@ -304,7 +306,7 @@ function search(wait) {
   found.busy = !!(q || view.genre); found.error = "";
   if (!found.busy) return;
   searchTimer = setTimeout(async () => {
-    try { const r = await api("GET", "search?" + new URLSearchParams(view.genre ? {genre: view.genre} : {q})); if (no !== searchNo) return; found.tracks = know(r.tracks); }
+    try { const r = await api("GET", "search?" + new URLSearchParams(view.list ? {list: view.list.id, genre: view.genre} : view.genre ? {genre: view.genre} : {q})); if (no !== searchNo) return; found.tracks = know(r.tracks); if (!view.list) found.lists = r.lists; }
     catch (e) { if (no !== searchNo) return; found.error = e.message; }
     found.busy = false; render();
   }, wait);
@@ -322,14 +324,17 @@ const BLOCK = {wow: "Удиви меня", recent: "Недавно играло"
 const DO = {toggle: "Играть или пауза", next: "Следующая", prev: "Предыдущая", wow: "Удиви меня", like: "В любимое", ban: "Больше не включать"};
 const keyName = c => ({Space: "Пробел", ArrowRight: "→", ArrowLeft: "←", ArrowUp: "↑", ArrowDown: "↓"}[c] || c.replace(/^Key|^Digit/, ""));
 const label = (l, v) => l.find(x => x[0] === v)[1];
+const SOURCE = {youtube: ["YouTube Music", "Почти вся известная музыка. Без аккаунта"], audius: ["Audius", "Открытый каталог независимых артистов"]};
 const SEC = {
-  wow: ["dice", "Сюрпризы", () => `${label(POWER, cfg.power)}, повтор не раньше ${cfg.rest} дн.`, () =>
+  wow: ["dice", "Сюрпризы", () => `${label(POWER, cfg.power)}, ${cfg.rest ? `повтор не раньше ${cfg.rest} дн.` : "только новые песни"}`, () =>
     col("Насколько удивлять", "Мягкий сюрприз ближе к текущей песне, сильный дальше всего", seg("power", POWER))
-    + col("Что оставлять от песни", "«Само»: Offloop пробует разное и запоминает, что тебе нравится", `<div class="chips">${tabB("hold", "auto", cfg.hold === null, "Само")}${KEYS.map(k => tabB("hold", k, !!cfg.hold?.includes(k), cap(NAME[k]))).join("")}</div>`)
+    + col("Что оставлять от песни", "«Само»: Offloop пробует разное и запоминает, что тебе нравится", `<div class="chips">${tabB("hold", "auto", cfg.hold === null, "Само")}${KEYS().map(k => tabB("hold", k, !!cfg.hold?.includes(k), cap(NAME[k]))).join("")}</div>`)
     + flip("open", "Сразу показывать следующую", "Если сюрпризы не нужны")
-    + col("Повторять песню не раньше, чем через", "Чем чаще песня звучит, тем дольше она отдыхает", seg("rest", [[1, "1 день"], [3, "3 дня"], [7, "7 дней"], [30, "30 дней"]]))
+    + col("Повторять песни, которые уже играли", "Касается только сюрпризов. Сам ты можешь включить любую песню", seg("rest", [[0, "Никогда"], [1, "Через день"], [3, "3 дня"], [7, "7 дней"], [30, "30 дней"]]))
     + col("Когда плейлист закончился", "", seg("after", [["wow", "Удивлять"], ["loop", "Начать сначала"], ["stop", "Остановиться"]]))
     + col("Жанры для сюрпризов", "Выключенные не попадут в сюрпризы и новое", `<div class="chips">${S.genres.map(g => tabB("gen", g, !cfg.off.includes(g), GENRE[g])).join("")}</div>`)],
+  from: ["lib", "Откуда брать музыку", () => cfg.sources.map(s => SOURCE[s][0]).join(" и "), () =>
+    Object.entries(SOURCE).map(([k, [n, sub]]) => row(n, sub, sw("source", k, cfg.sources.includes(k), n))).join("")],
   look: ["look", "Вид", () => `${label(THEME, cfg.theme)} тема, ${label(HOTS, cfg.hot).toLowerCase()} цвет`, () =>
     col("Тема", "", seg("theme", THEME))
     + col("Цвет кнопок", "", `<div class="dots">${HOTS.map(([c, n]) => `<button class="dot" style="--d:${c}" data-a="cfg" data-v="${esc("hot:" + JSON.stringify(c))}" aria-pressed="${cfg.hot === c}" aria-label="${n}" title="${n}"></button>`).join("")}</div>`)
@@ -350,8 +355,8 @@ const SEC = {
     + row("Вернуть обычные настройки", "Музыка и плейлисты останутся", b("reset", "", "chip", "Вернуть"))
     + "<h2>Больше не включать</h2>" + (S.banned.length ? `<ul>${S.banned.map(t => `<li class="set">${two(t)}${b("unban", t.id, "chip", "Вернуть")}</li>`).join("")}</ul>` : '<p class="empty" style="padding-top:0">Пусто. Сюда попадают песни после кнопки «Больше не включать».</p>')],
   about: ["info", "О программе", () => "Offloop " + S.version, () =>
-    row("Музыка", 'Открытый каталог <a href="https://audius.co" target="_blank" rel="noreferrer">Audius</a>. Права принадлежат артистам, ссылка на страницу песни есть в плеере.', "")
-    + row("Данные", "Настройки и история хранятся только на этом устройстве. Рекламы и слежки нет. Audius видит запросы песен и твой IP-адрес.", "")
+    row("Музыка", "YouTube Music и открытый каталог Audius. Права принадлежат артистам, ссылка на страницу песни есть в плеере. Offloop не связан с Google и YouTube.", "")
+    + row("Данные", "Настройки и история хранятся только на этом устройстве. Рекламы и слежки нет. YouTube и Audius видят запросы песен и твой IP-адрес, но не твоё имя: вход не нужен.", "")
     + row("Лицензия", "Свободная программа, GPL-3.0. Поставляется без гарантий.", "")]
 };
 
@@ -438,9 +443,9 @@ async function mark(kind, t, on) {
   await api(on ? "PUT" : "DELETE", `marks/${kind}/${encodeURIComponent(t.id)}`);
 }
 const ACT = {
-  go(v) { view.v = v; view.full = false; view.sec = ""; rec = null; if (v === "find" && view.genre) { view.genre = ""; } },
+  go(v) { view.v = v; view.full = false; view.sec = ""; rec = null; if (v === "find" && view.genre) { view.genre = ""; view.list = null; found.lists = []; } },
   pl(v) { view.v = "pl"; view.p = +v; }, tab(v) { view.tab = v; }, full() { view.full = !view.full; },
-  genre(v) { view.genre = v; view.q = ""; found.tracks = null; search(0); },
+  genre(v) { view.genre = v; view.list = null; view.q = ""; found.tracks = null; found.lists = []; search(0); },
   toggle, next: () => forward(), prev: backward, play: v => start(T.get(v)),
   plplay(v) { const [p, n] = v.split(":").map(Number); return start(list(p).tracks[n], {c: {p, n}}); },
   wow() { ctx = null; return forward(); },
@@ -449,6 +454,8 @@ const ACT = {
   unban: v => mark("ban", T.get(v), false),
   hold(v) { const h = cfg.hold; return saveHold(v === "auto" ? (h === null ? [] : null) : h?.includes(v) ? h.filter(k => k !== v) : [...(h || []), v]); },
   peek() { peek = !peek; }, other: () => pick(nxt ? [nxt.track.id] : []), repick: () => pick(),
+  source(v) { const l = cfg.sources, n = l.includes(v) ? l.filter(x => x !== v) : [...l, v]; if (!n.length) return toast("Нужен хотя бы один источник"); return change({sources: n}).then(() => { refresh(); return pick(); }); },
+  ytlist(v) { view.list = found.lists.find(p => p.id === v); found.tracks = null; search(0); },
   love(v) { const l = cfg.love; return change({love: l.includes(v) ? l.filter(x => x !== v) : [...l, v]}).then(() => pick()); },
   gen(v) { const l = cfg.off; return change({off: l.includes(v) ? l.filter(x => x !== v) : [...l, v]}).then(() => { refresh(); return pick(); }); },
   sec(v) { view.v = "set"; view.full = false; view.sec = v; rec = null; },
@@ -460,7 +467,7 @@ const ACT = {
   rec(v) { rec = rec === v ? null : v; },
   add: v => choosePl(v), newpl: () => choosePl(""),
   async item(v) { const i = v.indexOf("|"), p = list(v.slice(0, i)), id = v.slice(i + 1), on = !has(p.tracks, id); await api(on ? "PUT" : "DELETE", `playlists/${p.id}/${encodeURIComponent(id)}`); p.tracks = on ? [...p.tracks, T.get(id)] : p.tracks.filter(t => t.id !== id); if (ctx?.p === p.id) ctx.n = p.tracks.findIndex(t => t.id === cur?.track.id); choosePl(id); },
-  droppl(v) { const p = list(v); ask(`Удалить «${p.name}»?`, "Исчезнет только список. Песни останутся в Audius, любимое не изменится.", "Удалить", async () => { await api("DELETE", "playlists/" + p.id); S.playlists = S.playlists.filter(x => x !== p); if (ctx?.p === p.id) ctx = null; }); },
+  droppl(v) { const p = list(v); ask(`Удалить «${p.name}»?`, "Исчезнет только список. Сами песни и любимое останутся.", "Удалить", async () => { await api("DELETE", "playlists/" + p.id); S.playlists = S.playlists.filter(x => x !== p); if (ctx?.p === p.id) ctx = null; }); },
   wipe() { ask("Очистить историю?", "Offloop забудет, что играло и какие переходы тебе нравятся. Вернуть это нельзя. Любимое и плейлисты останутся.", "Очистить", async () => { await api("POST", "history/clear"); S.history = []; past = []; if (cur) cur.play = cur.play && null; await pick(); }); },
   reset() { ask("Вернуть обычные настройки?", "Вид, звук, клавиши и правила сюрпризов станут как после установки.", "Вернуть", async () => { cfg = S.settings = (await api("POST", "settings/reset")).settings; if (graph) wire(); els.forEach(loud); await pick(); }); },
   yes() { const f = dlg().then; dlg().close(); return f?.(); }, close() { dlg().close(); },
@@ -486,7 +493,7 @@ document.addEventListener("input", e => {
   if (t === "seek") { e.target.held = true; tick(); }
   if (t === "vol") { cfg.vol = v; els.forEach(loud); tick(); clearTimeout(volTimer); volTimer = setTimeout(() => change({vol: cfg.vol}), 400); }
   if (t === "fade") { cfg.fade = v; tick(); clearTimeout(volTimer); volTimer = setTimeout(() => change({fade: cfg.fade}), 400); }
-  if (t === "q") { view.q = e.target.value; view.genre = ""; search(350); render(); }
+  if (t === "q") { view.q = e.target.value; view.genre = ""; view.list = null; found.lists = []; search(350); render(); }
 });
 document.addEventListener("change", async e => {
   if (e.target.dataset.t === "seek") { e.target.held = false; lastPos = +e.target.value; el().currentTime = lastPos; tick(); tellPhone(true); }

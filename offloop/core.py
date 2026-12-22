@@ -11,7 +11,8 @@ import re
 from dataclasses import dataclass, field
 
 DAY = 86400
-TRAITS = ("mood", "tempo", "genre")  # черты, которые можно держать как нить
+TRAITS = ("near", "mood", "tempo", "genre")  # черты, которые можно держать как нить
+FEATURES = ("mood", "tempo", "genre", "mode")  # черты самой песни, по ним считаем разницу
 TEMPO_GAP = 8  # разница в ударах в минуту, которую считаем одним темпом
 TOP = 10  # из скольких лучших песен выбираем случайную
 ARTIST_GAP = 8  # артист звучит не чаще раза в столько песен
@@ -32,7 +33,8 @@ class Track:
     tempo: float | None = None
     genre: str | None = None
     mode: str | None = None  # major или minor
-    plays: int = 0  # сколько раз песню слушали в источнике
+    plays: int = 0  # сколько раз песню слушали в источнике, 0: неизвестно
+    near: frozenset[str] | None = field(default=None, compare=False)  # id похожих песен, известны только у текущей
 
 
 @dataclass
@@ -45,6 +47,7 @@ class History:
     taste: list[tuple[Track, float, float]] = field(default_factory=list)  # (песня, оценка, время)
     jumps: list[tuple[tuple[str, ...], float, float]] = field(default_factory=list)  # (нити, оценка, время)
     love: frozenset[str] = frozenset()  # жанры, выбранные при первом запуске
+    artists: frozenset[str] = frozenset()  # артисты, которые уже звучали
 
 
 @dataclass(frozen=True)
@@ -63,6 +66,8 @@ def tempo_gap(a: float, b: float) -> float:
 
 
 def same(a: Track, b: Track, trait: str) -> bool:
+    if trait == "near":
+        return b.id in (a.near or ())
     x, y = getattr(a, trait), getattr(b, trait)
     if x is None or y is None:
         return False
@@ -72,7 +77,7 @@ def same(a: Track, b: Track, trait: str) -> bool:
 def difference(a: Track, b: Track, hold: tuple[str, ...] = ()) -> float:
     """Насколько песни разные по всем чертам, кроме удержанных: от 0 до 1."""
     parts = []
-    for trait in (*TRAITS, "mode"):
+    for trait in FEATURES:
         x, y = getattr(a, trait), getattr(b, trait)
         if trait in hold:
             continue
@@ -96,7 +101,7 @@ def song_key(track: Track) -> tuple[str, str]:
 
 
 def rest_days(plays_in_month: int, minimum: int) -> int:
-    """Чем чаще песня звучала за 30 дней, тем дольше она отдыхает."""
+    """Чем чаще песня звучала за 30 дней, тем дольше она отдыхает. Срок 0 проверяет resting: такие песни не возвращаются."""
     if plays_in_month <= 0:
         return 0
     return max(minimum, min(60, 3 * 2 ** (plays_in_month - 1)))
@@ -109,6 +114,8 @@ def resting(history: History, minimum: int) -> set[str]:
         last[track_id] = max(at, last.get(track_id, 0))
         if history.now - at <= 30 * DAY:
             count[track_id] = count.get(track_id, 0) + 1
+    if minimum == 0:  # не повторять никогда
+        return set(last)
     # песня звучала давно: выбранный пользователем срок всё равно действует
     return {i for i, at in last.items() if history.now - at < rest_days(max(1, count.get(i, 0)), minimum) * DAY}
 
@@ -145,7 +152,7 @@ def choose_thread(now: Track, history: History, rng: random.Random) -> tuple[str
         known = [t for t in known if t != last[0][0]]
 
     def draw(trait: str) -> float:
-        good = bad = 0.0
+        good, bad = (4.0 if trait == "near" else 0.0), 0.0  # похожесть надёжнее, с неё и начинаем
         for by, value, at in history.jumps:
             if trait in by:
                 weight = abs(value) * fade(at, history.now) / len(by)
@@ -200,7 +207,10 @@ def choose_next(
         if w_diff < 0:
             diff -= 1  # мягкий сюрприз: чем ближе песня, тем лучше
         liked = (taste.get(("mood", track.mood or ""), 0.5) + taste.get(("genre", track.genre or ""), 0.5)) / 2
-        rare = 1 - min(1.0, math.log10(track.plays + 1) / 6)
+        if track.plays:
+            rare = 1 - min(1.0, math.log10(track.plays + 1) / 6)
+        else:  # популярность неизвестна: вперёд незнакомых артистов
+            rare = float((track.artist_id or track.artist) not in history.artists)
         return w_diff * diff + w_taste * liked + w_rare * rare
 
     released: tuple[str, ...] = ()

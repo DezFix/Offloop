@@ -35,7 +35,7 @@ jobs:
         shell: pwsh
         run: |
           $v = python -c "import offloop; print(offloop.__version__)"
-          pyinstaller --noconfirm --windowed --name Offloop --icon packaging/offloop.ico --paths . --add-data "offloop/web;offloop/web" packaging/run.py
+          pyinstaller --noconfirm --windowed --name Offloop --icon packaging/offloop.ico --paths . --add-data "offloop/web;offloop/web" --collect-data ytmusicapi packaging/run.py
           if ($LASTEXITCODE) { exit 1 }
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y }

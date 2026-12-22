@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import random
 import sqlite3
 import threading
 import time
@@ -27,16 +28,19 @@ CREATE TABLE IF NOT EXISTS playlist(id INTEGER PRIMARY KEY, name TEXT NOT NULL, 
 CREATE TABLE IF NOT EXISTS playlist_item(
   playlist INTEGER NOT NULL REFERENCES playlist(id) ON DELETE CASCADE, track TEXT NOT NULL REFERENCES track(id),
   at REAL NOT NULL, PRIMARY KEY(playlist, track));
+CREATE TABLE IF NOT EXISTS near(
+  seed TEXT NOT NULL REFERENCES track(id), track TEXT NOT NULL REFERENCES track(id), PRIMARY KEY(seed, track)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS setting(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 VERSION = 1
+PREFIX = {"youtube": "yt:", "audius": "audius:"}  # начало id у песен источника
 
 TRACK_FIELDS = "id title artist artist_id mood tempo genre mode plays duration art mirrors link license".split()
 CORE_FIELDS = "id title artist artist_id mood tempo genre mode plays".split()
 
 
-def to_track(row) -> Track:
-    return Track(**{k: row[k] for k in CORE_FIELDS})
+def to_track(row, near: frozenset[str] | None = None) -> Track:
+    return Track(**{k: row[k] for k in CORE_FIELDS}, near=near)
 
 
 class Store:
@@ -68,7 +72,9 @@ class Store:
         now = time.time()
         names = ",".join(TRACK_FIELDS)
         marks = ",".join(":" + f for f in TRACK_FIELDS)
-        update = ",".join(f"{f}=excluded.{f}" for f in TRACK_FIELDS[1:])
+        # радио и поиск YouTube не знают жанра: не стираем то, что уже известно из плейлистов
+        keep = {"mood", "genre"}
+        update = ",".join(f"{f}=COALESCE(excluded.{f},{f})" if f in keep else f"{f}=excluded.{f}" for f in TRACK_FIELDS[1:])
         with self.db as db:
             db.executemany(
                 f"INSERT INTO track({names},checked) VALUES({marks},:checked) "
@@ -83,7 +89,34 @@ class Store:
 
     def core_track(self, track_id: str | None) -> Track | None:
         row = self.db.execute("SELECT * FROM track WHERE id=?", (track_id,)).fetchone()
-        return to_track(row) if row else None
+        return to_track(row, frozenset(self.near(track_id)) or None) if row else None
+
+    # ---------- похожие песни
+    def near(self, seed: str) -> list[str]:
+        return [r["track"] for r in self.db.execute("SELECT track FROM near WHERE seed=?", (seed,))]
+
+    def save_near(self, seed: str, tracks: list[str]) -> None:
+        with self.db as db:
+            db.executemany("INSERT OR IGNORE INTO near VALUES(?,?)", [(seed, t) for t in tracks])
+            # у самой песни жанр может быть неизвестен: берём тот, что преобладает у похожих
+            for trait in ("genre", "mood"):
+                rows = db.execute(
+                    f"SELECT t.{trait} AS name, COUNT(*) AS n FROM near JOIN track t ON t.id=near.track "
+                    f"WHERE seed=? AND t.{trait} IS NOT NULL GROUP BY name ORDER BY n DESC", (seed,),
+                ).fetchall()
+                if rows and rows[0]["n"] >= 3 and rows[0]["n"] * 2 > sum(r["n"] for r in rows):
+                    db.execute(f"UPDATE track SET {trait}=? WHERE id=? AND {trait} IS NULL", (rows[0]["name"], seed))
+
+    def heard(self) -> set[str]:
+        return {r["track"] for r in self.db.execute("SELECT DISTINCT track FROM play")}
+
+    def favourites(self, count: int) -> list[str]:
+        """Случайные песни, которые понравились: от них ищем новое."""
+        rows = self.db.execute(
+            "SELECT track FROM mark WHERE kind='like' UNION SELECT track FROM play WHERE value>0 "
+            "AND track NOT IN (SELECT track FROM mark WHERE kind='ban')"
+        ).fetchall()
+        return [r["track"] for r in random.sample(rows, min(count, len(rows)))]
 
     @staticmethod
     def public(row) -> dict:
@@ -93,7 +126,7 @@ class Store:
         with self.db as db:
             db.execute("UPDATE track SET broken=1 WHERE id=?", (track_id,))
 
-    def pool(self, genres_off: list[str] = ()) -> list[Track]:
+    def pool(self, genres_off: list[str] = (), sources: list[str] | None = None) -> list[Track]:
         """Песни, которые можно предложить."""
         marks = ",".join("?" * len(genres_off))
         rows = self.db.execute(
@@ -101,7 +134,8 @@ class Store:
             f"AND (genre IS NULL OR genre NOT IN ({marks}))",
             tuple(genres_off),
         )
-        return [to_track(r) for r in rows]
+        start = tuple(PREFIX[s] for s in (sources or PREFIX))
+        return [to_track(r) for r in rows if r["id"].startswith(start)]
 
     # ---------- прослушивания
     def add_play(self, track: str, prev: str | None, by: list[str], jump: bool) -> int:
@@ -158,7 +192,12 @@ class Store:
         ).fetchall()
         return History(
             now=now,
-            plays=[(r["id"], r["played"]) for r in rows],
+            # за всё время, а не за полгода: иначе старые песни вернулись бы как новые
+            plays=[(r["track"], r["at"]) for r in self.db.execute("SELECT track, at FROM play ORDER BY id")],
+            artists=frozenset(
+                r["artist"] for r in self.db.execute(
+                    "SELECT DISTINCT COALESCE(NULLIF(t.artist_id,''),t.artist) AS artist FROM play p JOIN track t ON t.id=p.track")
+            ),
             recent=[to_track(r) for r in rows[-8:]],
             taste=[(to_track(r), r["value"], r["played"]) for r in rows if 0 < abs(r["value"]) < 1]
             + [(to_track(r), 1.0 if r["kind"] == "like" else -1.0, r["marked"]) for r in liked],

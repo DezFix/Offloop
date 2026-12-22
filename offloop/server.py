@@ -20,7 +20,7 @@ def open_server(folder: Path, port: int = 0):
     # сокет занимаем сами, чтобы знать порт до запуска и никому его не уступить
     sock = socket.socket()
     sock.bind(("127.0.0.1", port))
-    server = create_server(create_app(Store(folder / "offloop.db")), sockets=[sock], threads=8)
+    server = create_server(create_app(Store(folder / "offloop.db")), sockets=[sock], threads=12)
     return server, f"http://127.0.0.1:{sock.getsockname()[1]}/"
 
 

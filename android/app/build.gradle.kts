@@ -36,6 +36,8 @@ chaquopy {
             install("flask>=3.1,<4")
             install("waitress>=3,<4")
             install("requests>=2.32,<3")
+            install("ytmusicapi>=1.12,<2")
+            install("yt-dlp>=2026.12.12")
         }
     }
     sourceSets { getByName("main") { srcDir(pythonDir) } }

@@ -1,0 +1,281 @@
+"""YouTube Music: поиск, подборки и звук. Без аккаунта и ключей.
+
+Почему так и чем это грозит: docs/API-LIMITS.md
+"""
+
+from __future__ import annotations
+
+import logging
+import random
+import re
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+import requests
+
+from .audius import MAX_LENGTH, MIN_LENGTH, Offline
+
+log = logging.getLogger("offloop")
+log.getChild("yt").setLevel(logging.ERROR)  # yt-dlp предупреждает о JavaScript на каждой песне
+TIMEOUT = 12
+CHUNK = 1024 * 1024  # большие куски YouTube отдаёт медленно
+URL_LIFE = 3 * 3600  # адрес звука живёт около шести часов
+TRIES = 4  # YouTube иногда случайно отвечает 403, повтор помогает
+
+# разделы YouTube Music, сведённые в наши жанры и настроения
+GENRES = {
+    "electronic": ("Dance & electronic",),
+    "hiphop": ("Hip-hop",),
+    "rock": ("Rock", "Indie & alternative", "Metal"),
+    "pop": ("Pop", "K-Pop"),
+    "soul": ("R&B & soul",),
+    "jazz": ("Jazz", "Blues"),
+    "folk": ("Folk & acoustic", "Country & Americana"),
+    "ambient": ("Focus", "Sleep"),
+    "classical": ("Classical",),
+    "world": ("Latin", "African", "Reggae & caribbean", "Arabic", "Bollywood & Indian"),
+}
+MOODS = {
+    "calm": ("Chill", "Sleep"),
+    "sad": ("Sad",),
+    "happy": ("Feel good", "Party"),
+    "energy": ("Energize", "Workout"),
+}
+# местные разделы вроде «Ukrainian rock»
+LOCAL = {"pop": "pop", "rock": "rock", "hip-hop": "hiphop"}
+VERSION = re.compile(
+    r"\b(remix|cover|karaoke|instrumental|sped up|slowed|nightcore|mashup|tribute|8d|live)\b|ремикс|кавер|караоке|минус", re.I
+)
+# песни и официальные клипы: в плейлистах YouTube часто стоит клип, берём из него только звук
+MUSIC = {"MUSIC_VIDEO_TYPE_ATV", "MUSIC_VIDEO_TYPE_OMV"}
+CLIP_WORDS = re.compile(r"\s*[(\[][^)\]]*\b(official|video|audio|lyrics?|visuali[sz]er|hd|4k|клип)\b[^)\]]*[)\]]", re.I)
+# виноват не трек, а связь, лимит запросов или устаревшая yt-dlp
+NOT_THE_SONG = re.compile(r"not a bot|rate.?limit|\b429\b|try again|requested format|unable to download|timed? ?out", re.I)
+
+
+class Gone(Exception):
+    """Песню нельзя сыграть: удалена или закрыта."""
+
+
+def seconds(t: dict) -> int:
+    if t.get("duration_seconds"):
+        return int(t["duration_seconds"])
+    total = 0
+    for part in str(t.get("length") or t.get("duration") or "0").split(":"):
+        total = total * 60 + (int(part) if part.isdigit() else 0)
+    return total
+
+
+def parse(t: dict, genre: str | None = None, mood: str | None = None) -> dict | None:
+    """Ответ YouTube Music в песню Offloop. None: не подходит."""
+    video, title, length = t.get("videoId"), (t.get("title") or "").strip(), seconds(t)
+    artists = [a for a in t.get("artists") or [] if a.get("name")]
+    if t.get("videoType") == "MUSIC_VIDEO_TYPE_OMV" and artists:  # «Артист - Песня (Official Video)»
+        title = CLIP_WORDS.sub("", title).strip()
+        if title.lower().startswith(artists[0]["name"].lower() + " - "):
+            title = title[len(artists[0]["name"]) + 3 :].strip()
+    if (
+        not video
+        or not title
+        or not artists
+        or t.get("isAvailable") is False
+        or t.get("videoType") not in MUSIC  # без любительских видео и подкастов
+        or not MIN_LENGTH <= length <= MAX_LENGTH
+    ):
+        return None
+    pictures = t.get("thumbnails") or t.get("thumbnail") or []
+    return {
+        "id": "yt:" + video,
+        "title": title,
+        "artist": ", ".join(a["name"] for a in artists),
+        "artist_id": "yt:" + artists[0]["id"] if artists[0].get("id") else "",
+        "mood": mood,
+        "tempo": None,
+        "genre": genre,
+        "mode": None,
+        "plays": 0,  # известно не везде, поэтому не сравниваем
+        "duration": length,
+        "art": big(pictures[-1]["url"]) if pictures else None,
+        "mirrors": "",
+        "link": "https://music.youtube.com/watch?v=" + video,
+        "license": None,
+    }
+
+
+def big(url: str) -> str:
+    return re.sub(r"=w\d+-h\d+", "=w480-h480", url)
+
+
+def walk(node, key: str):
+    """Все значения с таким ключом на любой глубине ответа."""
+    if isinstance(node, dict):
+        for k, v in node.items():
+            if k == key:
+                yield v
+            yield from walk(v, key)
+    elif isinstance(node, list):
+        for v in node:
+            yield from walk(v, key)
+
+
+def parse_lists(answer: dict) -> list[dict]:
+    """Плейлисты раздела. Разбор из ytmusicapi падает, если среди них попался клип."""
+    found = {}
+    for item in walk(answer, "musicTwoRowItemRenderer"):
+        run = ((item.get("title") or {}).get("runs") or [{}])[0]
+        target = next((b for b in walk(run, "browseId") if b.startswith("VL")), None)
+        if target:
+            art = next((t[-1]["url"] for t in walk(item, "thumbnails") if t), None)
+            found.setdefault(target[2:], {"id": target[2:], "title": run["text"], "art": big(art) if art else None})
+    return list(found.values())
+
+
+class YouTube:
+    def __init__(self, api=None) -> None:
+        self.http = requests.Session()
+        self._api = api
+        self._lock = threading.Lock()
+        self._sections: dict[str, str] = {}
+        self._lists: dict[str, list[dict]] = {}
+        self._urls: dict[str, tuple[dict, float]] = {}
+        self._busy: dict[str, threading.Lock] = {}
+
+    def _ask(self, what):
+        """Запрос к YouTube Music. Любой сбой означает, что сейчас ответа нет."""
+        try:
+            with self._lock:
+                if self._api is None:
+                    from ytmusicapi import YTMusic
+
+                    self._api = YTMusic()
+            return what(self._api)
+        except Exception as e:  # библиотека бросает разные ошибки, если ответ изменился
+            if not isinstance(e, requests.RequestException):
+                log.warning("YouTube Music ответил непонятно: %r", e)
+            raise Offline(f"{type(e).__name__}: {e}"[:300]) from e
+
+    # ---------- поиск и подборки
+    def search(self, text: str) -> list[dict]:
+        found = self._ask(lambda api: api.search(text, filter="songs", limit=40))
+        tracks = [p for p in map(parse, found) if p]
+        if not VERSION.search(text):  # сортировка устойчивая: порядок YouTube внутри групп сохраняется
+            tracks.sort(key=lambda t: bool(VERSION.search(t["title"])))
+        return tracks
+
+    def radio(self, video: str) -> list[dict]:
+        found = self._ask(lambda api: api.get_watch_playlist(video, radio=True, limit=50))["tracks"]
+        return [p for p in map(parse, found) if p and p["id"] != "yt:" + video]
+
+    def explore(self, video: str, rng=random) -> list[dict]:
+        """Похожие песни. Радио всегда отдаёт один список, поэтому идём ещё на шаг от случайных песен из него."""
+        near = self.radio(video)
+        with ThreadPoolExecutor(2) as pool:
+            hops = [pool.submit(self.radio, t["id"][3:]) for t in rng.sample(near, min(2, len(near)))]
+        for hop in hops:
+            if not hop.exception():
+                near += hop.result()
+        return [t for t in {t["id"]: t for t in near}.values() if t["id"] != "yt:" + video]
+
+    def lists(self, group: tuple[str, ...], local: str | None = None) -> list[dict]:
+        """Готовые плейлисты из разделов YouTube Music."""
+        if not self._sections:
+            answer = self._ask(lambda api: api.get_mood_categories())
+            self._sections = {i["title"]: i["params"] for part in answer.values() for i in part}
+        known = {n for names in (*GENRES.values(), *MOODS.values()) for n in names}
+        names = [n for n in group if n in self._sections]
+        names += [n for n in self._sections if local and n not in known and LOCAL.get(n.lower().split()[-1]) == local]
+        found: list[list[dict]] = []
+        for name in names:
+            if name not in self._lists:
+                body = {"browseId": "FEmusic_moods_and_genres_category", "params": self._sections[name]}
+                self._lists[name] = self._ask(lambda api: parse_lists(api._send_request("browse", body)))
+            found.append(self._lists[name])
+        # по очереди из каждого раздела, чтобы первый не вытеснил остальные
+        longest = max(map(len, found), default=0)
+        return list({p["id"]: p for n in range(longest) for part in found for p in part[n : n + 1]}.values())
+
+    def genre_lists(self, genre: str) -> list[dict]:
+        return self.lists(GENRES[genre], genre)
+
+    def playlist(self, playlist: str, genre: str | None = None, mood: str | None = None) -> list[dict]:
+        found = self._ask(lambda api: api.get_playlist(playlist, limit=100))["tracks"]
+        return [p for p in (parse(t, genre, mood) for t in found) if p]
+
+    def candidates(self, mood=None, tempo=None, genre=None, near=None, offset=None, rng=None) -> list[dict]:
+        """Запас песен: похожие на песню near либо из случайных плейлистов жанра и настроения."""
+        rng = rng or random
+        if near:
+            return self.explore(near.removeprefix("yt:"), rng)
+        tracks = []
+        for lists, label in (
+            (self.genre_lists(genre) if genre else [], {"genre": genre}),
+            (self.lists(MOODS.get(mood, ())), {"mood": mood}),
+        ):
+            for p in rng.sample(lists, min(2, len(lists))):
+                tracks += self.playlist(p["id"], **label)
+        return tracks
+
+    # ---------- звук
+    def _extract(self, video: str) -> dict:
+        from yt_dlp import YoutubeDL
+        from yt_dlp.utils import YoutubeDLError
+
+        options = {
+            "quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True, "cachedir": False,
+            "socket_timeout": TIMEOUT, "logger": log.getChild("yt"),
+            "format": "bestaudio[ext=m4a][protocol=https]/bestaudio[protocol=https]",
+        }
+        try:
+            with YoutubeDL(options) as ydl:
+                info = ydl.extract_info("https://music.youtube.com/watch?v=" + video, download=False)
+        except YoutubeDLError as e:
+            cause = (getattr(e, "exc_info", None) or (None, None))[1]
+            if getattr(cause, "expected", False) and not NOT_THE_SONG.search(str(e)):
+                raise Gone(str(e)) from e
+            raise Offline(str(e)) from e
+        return {"url": info["url"], "headers": info.get("http_headers") or {},
+                "mime": "audio/mp4" if info.get("ext") == "m4a" else "audio/webm"}
+
+    def sound(self, track_id: str, again: bool = False) -> dict:
+        """Адрес звука. again: старый адрес не сработал."""
+        video = track_id.removeprefix("yt:")
+        with self._lock:
+            busy = self._busy.setdefault(video, threading.Lock())
+        with busy:
+            known, until = self._urls.get(video, (None, 0))
+            if again or until < time.time():
+                known = self._extract(video)
+                with self._lock:
+                    if len(self._urls) > 200:
+                        self._urls.clear()
+                    self._urls[video] = known, time.time() + URL_LIFE
+            return known
+
+    def chunk(self, track_id: str, start: int, end: int | None = None) -> tuple[bytes, int, str]:
+        """Кусок звука, длина всей песни и тип. end включительно."""
+        last = start + CHUNK - 1 if end is None else min(end, start + CHUNK - 1)
+        why = ""
+        for n in range(TRIES):
+            sound = self.sound(track_id, again=n >= 2)  # сначала тот же адрес, потом новый
+            try:
+                r = self.http.get(sound["url"], headers={**sound["headers"], "Range": f"bytes={start}-{last}"}, timeout=TIMEOUT)
+            except requests.RequestException as e:
+                why = str(e)
+                continue
+            size = re.fullmatch(r"bytes \d+-\d+/(\d+)", r.headers.get("Content-Range", ""))
+            if r.status_code == 206 and size and r.content:
+                return r.content, int(size[1]), sound["mime"]
+            if r.status_code == 416:
+                raise ValueError("за концом песни")
+            why = f"HTTP {r.status_code}"
+            time.sleep(0.3 * n)
+        raise Offline("звук не открылся: " + why)
+
+    def works(self, track_id: str) -> bool:
+        try:
+            self.sound(track_id, again=True)
+            self.chunk(track_id, 0, 1)
+        except Gone:
+            return False
+        return True

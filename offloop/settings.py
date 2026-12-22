@@ -10,7 +10,7 @@ BLOCKS = ("wow", "recent", "fresh", "pls")
 
 CHOICES = {
     "power": ("min", "mid", "max"),
-    "rest": (1, 3, 7, 30),
+    "rest": (0, 1, 3, 7, 30),
     "after": ("wow", "loop", "stop"),
     "theme": ("dark", "light", "auto"),
     "hot": ("#ffb84d", "#5fd6a8", "#6db8ff", "#ff8fb1", "#b79cff"),
@@ -20,12 +20,13 @@ CHOICES = {
 }
 FLAGS = ("open", "right", "level")
 RANGES = {"fade": (0, 12), "vol": (0, 100)}
-LISTS = {"hold": TRAITS, "off": tuple(GENRES), "love": tuple(GENRES)}
+SOURCES = ("youtube", "audius")
+LISTS = {"sources": SOURCES, "hold": TRAITS, "off": tuple(GENRES), "love": tuple(GENRES)}
 
 
 def defaults() -> dict:
     return {
-        "power": "max", "hold": None, "open": False, "rest": 7, "after": "wow", "off": [], "love": [],
+        "power": "max", "hold": None, "open": False, "rest": 0, "after": "wow", "off": [], "love": [], "sources": ["youtube"],
         "theme": "dark", "hot": "#ffb84d", "size": "mid", "right": True, "first": "home",
         "home": [[b, True] for b in BLOCKS],
         "fade": 4, "level": True, "eq": "flat", "vol": 70,
@@ -44,6 +45,8 @@ def valid(key: str, value) -> bool:
     if key in LISTS:
         if key == "hold" and value is None:  # нить выбирает приложение
             return True
+        if key == "sources" and not value:  # без источников играть нечего
+            return False
         return isinstance(value, list) and len(value) <= len(LISTS[key]) and all(v in LISTS[key] for v in value)
     if key == "home":
         return (

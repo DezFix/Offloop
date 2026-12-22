@@ -68,6 +68,11 @@ def main(apk):
     time.sleep(3)
     shot("1-home")
 
+    # серверам GitHub YouTube часто не отдаёт звук, поэтому дальше играем из Audius
+    print("из YouTube Music:", page.js("nxt.track.artist + ' - ' + nxt.track.title"), flush=True)
+    page.js("change({sources: ['audius']}).then(() => pick()).then(() => true)")
+    wait("песня из Audius", lambda: page.js("nxt && nxt.track.id.startsWith('audius:')"), 60)
+
     page.js("act('wow')")
     spot = "playing && el().currentTime"
     wait("звук", lambda: (page.js(spot) or 0) > 2, 40)
