@@ -29,7 +29,7 @@ def adb(*args, check=True):
 
 def shot(name):
     with open(f"shots/{name}.png", "wb") as f:
-        f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], check=True, capture_output=True).stdout)
+        f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
 
 
 def wait(what, get, seconds):
@@ -70,6 +70,8 @@ class Page:
 def main(apk):
     adb("install", "-r", apk)
     adb("logcat", "-c")
+    # камеру эмулятора не включаем, он от неё падает: WebView сам покажет вместо неё тестовую картинку
+    adb("shell", "echo '_ --use-fake-device-for-media-stream' > /data/local/tmp/webview-command-line")
     adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
     page = wait("страница Offloop", Page, 90)
     try:

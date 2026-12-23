@@ -23,7 +23,9 @@ if (-not (Invoke-RestMethod "$url/api/window").own) { throw "Своя шапка
 Stop-Process -Id $p.Id -Force
 Start-Sleep 2
 # так же ставит обновление само приложение: тихо и с повторным запуском
-Start-Process $Setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/RELAUNCH=1" -Wait
+# (-Wait здесь нельзя: он ждёт и открытый установщиком Offloop)
+$s = Start-Process $Setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/RELAUNCH=1" -PassThru
+if (-not $s.WaitForExit(120000)) { throw "Обновление не закончилось за две минуты" }
 foreach ($i in 1..30) { $again = Get-Process Offloop -ErrorAction SilentlyContinue; if ($again) { break }; Start-Sleep 1 }
 if (-not $again) { throw "После обновления Offloop не открылся" }
 Write-Output "Готово: после обновления открылся снова"
