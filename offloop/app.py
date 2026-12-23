@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 import segno
 from flask import Flask, Response, jsonify, request, send_from_directory
 
-from . import __version__
+from . import __version__, finds
 from .core import LEARN_FIRST, VERSION, Choice, Track, anchors, choose_next, experiment_share, learn, listener, mix, shelf
 from .db import Store
 from .google import Google, Trouble
@@ -24,13 +24,15 @@ from .settings import clean, defaults
 from .tray import clean_menu
 from .update import Updater
 from .window import ACTIONS, Desktop
-from .youtube import GENRES, STYLES, THEMES, Gone, Offline, YouTube
+from .youtube import GENRES, HOLIDAY, STYLES, THEMES, Gone, Offline, YouTube
 
 log = logging.getLogger("offloop")
 LOCAL = {"127.0.0.1", "localhost"}
+FRESH = {"rare": 365, "new": 45}  # сколько дней находка считается открытием
 MIX = 30  # песен в миксе на тему
+FEW = 6  # открытий осталось мало: пора искать ещё
 ENOUGH = 40  # столько песен хватает для хорошего выбора
-REASONS = ("near", "try", "holiday")  # почему выбрана песня
+REASONS = ("near", "try", "holiday", *finds.KINDS)  # почему выбрана песня
 
 
 def error(code: int, name: str, text: str):
@@ -52,6 +54,7 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
     web = Path(__file__).parent / "web"
     filling, guard, festive_guard = threading.Lock(), threading.Lock(), threading.Lock()
     exploring: dict[str, threading.Lock] = {}
+    digging = {kind: threading.Lock() for kind in finds.KINDS}
 
     def settings() -> dict:
         return defaults() | clean(store.settings())
@@ -179,6 +182,71 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
         track = choose_festive(store.holiday(name), store.heard_since(started(name, today())), skip)
         return Choice(track, ("holiday",)) if track else None
 
+    # ---------- открытия: малоизвестное и новинки
+    def many(work, items) -> list:
+        """Выполнить для всех сразу. Offline: не ответил никто."""
+
+        def one(x):
+            try:
+                return work(x)
+            except Offline as e:
+                return e
+            finally:
+                store.close()
+
+        with ThreadPoolExecutor(6) as pool:
+            answers = list(pool.map(one, items))
+        good = [a for a in answers if not isinstance(a, Offline)]
+        if answers and not good:
+            raise answers[0]
+        return good
+
+    def dig(kind: str) -> None:
+        """Пополнить запас открытий, если он кончается, а новинки ещё и раз в два дня."""
+        with digging[kind]:
+            s = settings()
+            history = store.for_algorithm(s["love"])
+            rest = len(finds.left(store.finds(kind, FRESH[kind], s["off"]), history))
+            if rest >= FEW and (kind == "rare" or store.info(kind, "dig", 2)):
+                return
+            if rest and store.info(kind, "dig", 1 / 24):  # искали только что: больше пока не найти
+                return
+
+            def brief(artist):
+                known = store.info(artist, "brief", 2 if kind == "new" else 30)
+                if known is None:
+                    known = youtube.brief(artist)
+                    store.save_info(artist, "brief", known)
+                return known
+
+            loved = {a: v for a, v in learn(history, {}).artist.items() if v > 0 and a.startswith("yt:")}
+            seeds = sorted(loved, key=loved.get, reverse=True)[:20]
+            if len(seeds) < 3:  # вкус ещё неизвестен: начинаем с выбранных жанров
+                genres = [g for g in GENRES if g not in s["off"]]
+                genres = [g for g in genres if g in s["love"]] or genres
+                if not any(t.genre in genres for t in store.pool(s["off"])):
+                    fetch(genres)
+                seeds += sorted({t.artist_id for t in store.pool(s["off"]) if t.genre in genres and t.artist_id} - {*seeds})
+            seeds = random.sample(seeds, min(6, len(seeds)))
+            if kind == "rare":
+                found = finds.rare(seeds, set(history.artists), brief, youtube.songs, many)
+            else:
+                day = today()  # в январе новинок этого года ещё почти нет
+                festive = HOLIDAY["newyear"][1]
+                found = finds.new(seeds, {day.year, day.year - (day.month == 1)}, brief, youtube.release, youtube.latest, many, festive.search)
+            store.save_finds(kind, found)
+            store.save_info(kind, "dig", {"found": len(found)})
+
+    def pick_find(kind: str, skip: frozenset[str]) -> Choice | None:
+        s = settings()
+        history = store.for_algorithm(s["love"])
+        if not finds.left(store.finds(kind, FRESH[kind], s["off"]), history, skip):
+            dig(kind)
+        taste = learn(history, store.links([t.id for t, _, _ in history.rated]))
+        track = finds.choose(store.finds(kind, FRESH[kind], s["off"]), history, taste, skip)
+        later(lambda: dig(kind))
+        return Choice(track, (kind,)) if track else None
+
     def warm(ids: list[str]) -> None:
         """Узнать адрес звука заранее, чтобы песня началась сразу."""
         if not background:
@@ -293,6 +361,8 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
             explore_all(seeds)
             if name:  # чтобы праздник начался сразу после нажатия
                 stock_up(name, lang)
+            for kind in finds.KINDS:
+                dig(kind)
 
         later(ahead)
         links = store.links([t.id for t, _, _ in history.rated])
@@ -323,9 +393,12 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
         wish = body.get("surprise")
         now = store.core_track(body.get("now"))
         skip, name = frozenset(map(str, body.get("skip") or [])), holiday()
+        choice = spare = None
         if name and body.get("holiday") == name:  # праздник мог закончиться, пока приложение открыто
             choice, spare = pick_festive(name, "en" if body.get("lang") == "en" else "ru", skip), None
-        else:
+        elif body.get("find") in finds.KINDS:
+            choice, spare = pick_find(body["find"], skip), None
+        if not choice:  # обычный подбор, а ещё если праздник или открытия закончились
             if now and store.seasonal(now.id):
                 now = None
             choice, spare = pick(now, skip, wish if isinstance(wish, bool) else None)
@@ -335,7 +408,7 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
 
         def public(c: Choice) -> dict:
             to = store.track(c.to) if c.to else None
-            return {"track": store.track(c.track.id), "by": c.by, "to": to and to["title"]}
+            return {"track": store.track(c.track.id), "by": c.by, "to": to and to["title"], "fans": store.fans(c.track.id) if "rare" in c.by else 0}
 
         return jsonify(**public(choice), alt=public(spare) if spare else None)
 

@@ -41,11 +41,16 @@ CREATE TABLE IF NOT EXISTS google_kind(track TEXT PRIMARY KEY, music INTEGER NOT
 CREATE TABLE IF NOT EXISTS google_base(list TEXT NOT NULL, track TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY(list, track));
 CREATE TABLE IF NOT EXISTS holiday(
   name TEXT NOT NULL, track TEXT NOT NULL REFERENCES track(id), lists INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(name, track)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS find(
+  kind TEXT NOT NULL, track TEXT NOT NULL REFERENCES track(id), fans INTEGER NOT NULL DEFAULT 0, near INTEGER NOT NULL DEFAULT 1,
+  at REAL NOT NULL, PRIMARY KEY(kind, track)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS setting(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 VERSION = 3
 OURS = "id LIKE 'yt:%'"  # песни убранных источников остаются в базе, но не показываются
 SEASONAL = "(SELECT track FROM holiday WHERE name IN ({}))".format(",".join(f"'{n}'" for n in ONLY_THEN))
+# общие новинки не подбирались под вкус: в обычный подбор они попадают, только если уже понравились
+FOREIGN = "(SELECT track FROM find WHERE near=0 AND track NOT IN (SELECT track FROM play WHERE value>0))"
 
 TRACK_FIELDS = "id title artist artist_id mood genre duration art link".split()
 CORE_FIELDS = "id title artist artist_id mood genre".split()
@@ -142,9 +147,9 @@ class Store:
             db.execute("UPDATE track SET genre=? WHERE id=? AND genre IS NULL", (genre, track))
 
     # ---------- сведения из открытых баз
-    def info(self, key: str, kind: str) -> dict | None:
+    def info(self, key: str, kind: str, days: float = 30) -> dict | None:
         row = self.db.execute("SELECT * FROM info WHERE id=? AND kind=?", (key, kind)).fetchone()
-        if not row or time.time() - row["at"] > (30 if row["value"] != "{}" else 3) * DAY:
+        if not row or time.time() - row["at"] > (days if row["value"] != "{}" else min(days, 3)) * DAY:
             return None
         return json.loads(row["value"])
 
@@ -211,7 +216,7 @@ class Store:
         marks = ",".join("?" * len(genres_off))
         rows = self.db.execute(
             f"SELECT * FROM track WHERE broken=0 AND {OURS} AND id NOT IN (SELECT track FROM mark WHERE kind='ban') "
-            f"AND id NOT IN {SEASONAL} AND (genre IS NULL OR genre NOT IN ({marks}))",
+            f"AND id NOT IN {SEASONAL} AND id NOT IN {FOREIGN} AND (genre IS NULL OR genre NOT IN ({marks}))",
             tuple(genres_off),
         )
         return [to_track(r) for r in rows]
@@ -235,6 +240,26 @@ class Store:
 
     def heard_since(self, at: float) -> dict[str, float]:
         return {r["track"]: r["at"] for r in self.db.execute("SELECT track, MAX(at) AS at FROM play WHERE at>=? GROUP BY track", (at,))}
+
+    # ---------- открытия
+    def save_finds(self, kind: str, found: list[tuple[dict, int, bool]]) -> None:
+        self.save_tracks([{k: t[k] for k in TRACK_FIELDS} for t, _, _ in found])
+        now = time.time()
+        with self.db as db:
+            db.executemany("INSERT OR IGNORE INTO find VALUES(?,?,?,?,?)", [(kind, t["id"], fans, near, now) for t, fans, near in found])
+
+    def finds(self, kind: str, days: float, genres_off: list[str] = ()) -> list[tuple[Track, bool]]:
+        """Найденное за последние дни и подбиралось ли оно под вкус."""
+        rows = self.db.execute(
+            "SELECT t.*, f.near FROM find f JOIN track t ON t.id=f.track WHERE f.kind=? AND f.at>? AND t.broken=0 "
+            "AND t.id NOT IN (SELECT track FROM mark WHERE kind='ban')", (kind, time.time() - days * DAY),
+        )
+        return [(to_track(r), bool(r["near"])) for r in rows if r["genre"] not in genres_off]
+
+    def fans(self, track: str) -> int:
+        """Сколько слушателей в месяц у малоизвестного артиста."""
+        row = self.db.execute("SELECT fans FROM find WHERE kind='rare' AND track=?", (track,)).fetchone()
+        return row["fans"] if row else 0
 
     # ---------- прослушивания
     def add_play(self, track: str, prev: str | None, by: list[str], jump: bool) -> int:

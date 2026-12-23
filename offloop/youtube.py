@@ -89,6 +89,15 @@ def seconds(t: dict) -> int:
     return total
 
 
+def number(text) -> int:
+    """«1.6B plays» в число."""
+    m = re.match(r"([\d.,]+)\s*([KMB]?)", str(text or ""))
+    try:
+        return int(float(m[1].replace(",", "")) * {"": 1, "K": 1e3, "M": 1e6, "B": 1e9}[m[2]]) if m else 0
+    except ValueError:
+        return 0
+
+
 def parse(t: dict, genre: str | None = None, any_length: bool = False) -> dict | None:
     """Ответ YouTube Music в песню Offloop. None: не подходит."""
     video, title, length = t.get("videoId"), (t.get("title") or "").strip(), seconds(t)
@@ -327,6 +336,39 @@ class YouTube:
             "listeners": a.get("monthlyListeners"), "art": picture(a), "tracks": tracks[:50],
             "similar": [{"id": "yt:" + x["browseId"], "title": x["title"], "art": picture(x)} for x in near if x.get("browseId")],
         }
+
+    # ---------- открытия
+    def brief(self, channel: str) -> dict:
+        """Коротко об артисте: сколько слушателей, свежие синглы, похожие артисты и где лежат песни."""
+        a = self._ask(lambda api: api.get_artist(channel.removeprefix("yt:")))
+        near = (a.get("related") or {}).get("results") or []
+        singles = (a.get("singles") or {}).get("results") or []
+        return {
+            "id": channel, "listeners": number(a.get("monthlyListeners")), "songs": (a.get("songs") or {}).get("browseId") or "",
+            "singles": [{"id": s["browseId"], "title": s.get("title") or "", "year": number(s.get("year"))} for s in singles if s.get("browseId")],
+            "near": [{"id": "yt:" + x["browseId"], "fans": number(x.get("subscribers"))} for x in near if x.get("browseId")],
+        }
+
+    def songs(self, playlist: str) -> list[dict]:
+        """Популярные песни артиста и сколько раз их слушали."""
+        found = self._ask(lambda api: api.get_playlist(playlist.removeprefix("VL"), limit=20))["tracks"]
+        return [p | {"plays": number(t.get("views"))} for t in found if (p := parse(t))]
+
+    def release(self, album: str) -> list[dict]:
+        """Песни альбома или сингла."""
+        a = self._ask(lambda api: api.get_album(album))
+        return [p for t in a["tracks"] if (p := parse(t | {"thumbnails": t.get("thumbnails") or a.get("thumbnails")}))]
+
+    def latest(self) -> list[dict]:
+        """Общая страница новинок. Альбомы не берём: там бывают сборники и саундтреки."""
+        answer = self._ask(lambda api: api._send_request("browse", {"browseId": "FEmusic_new_releases_albums"}))
+        found = []
+        for item in walk(answer, "musicTwoRowItemRenderer"):
+            title, about = (((item.get(k) or {}).get("runs") or [{}])[0] for k in ("title", "subtitle"))
+            album = next((i for i in walk(title, "browseId") if i.startswith("MPRE")), None)
+            if album and about.get("text") == "Single":
+                found.append({"id": album, "title": title.get("text") or ""})
+        return found
 
     # ---------- звук
     def loudness(self, track_id: str) -> float | None:

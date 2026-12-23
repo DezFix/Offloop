@@ -67,6 +67,7 @@ offloop/
   server.py         локальный сервер, общий для ПК и телефона
   app.py            REST API
   core.py           подбор песен (без сети и базы)
+  finds.py          «Открытия»: малоизвестное и новинки (без сети и базы)
   youtube.py        поиск, похожие и звук YouTube Music
   info.py           альбом и год из Deezer, тексты из LRCLIB
   google.py         сверка плейлистов и любимого
