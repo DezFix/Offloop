@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 from .core import DAY, History, Play, Track, fade
+from .holidays import ONLY_THEN
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS track(
@@ -37,10 +38,13 @@ CREATE TABLE IF NOT EXISTS google_list(
   remote TEXT PRIMARY KEY, playlist INTEGER, title TEXT NOT NULL DEFAULT '', count INTEGER NOT NULL DEFAULT 0,
   "on" INTEGER NOT NULL DEFAULT 0, gone INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS google_base(list TEXT NOT NULL, track TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY(list, track));
+CREATE TABLE IF NOT EXISTS holiday(
+  name TEXT NOT NULL, track TEXT NOT NULL REFERENCES track(id), lists INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(name, track)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS setting(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 VERSION = 3
 OURS = "id LIKE 'yt:%'"  # песни убранных источников остаются в базе, но не показываются
+SEASONAL = "(SELECT track FROM holiday WHERE name IN ({}))".format(",".join(f"'{n}'" for n in ONLY_THEN))
 
 TRACK_FIELDS = "id title artist artist_id mood genre duration art link".split()
 CORE_FIELDS = "id title artist artist_id mood genre".split()
@@ -64,6 +68,8 @@ class Store:
                 # до версии 3 интерфейс был только русский: у тех, кто им пользовался, язык сам не меняется
                 db.execute("INSERT OR IGNORE INTO setting VALUES('lang', '\"ru\"')")
             db.execute(f"PRAGMA user_version={VERSION}")
+            # когда начали пользоваться: у давних пользователей считаем с первой песни
+            db.execute("INSERT OR IGNORE INTO info SELECT 'app', 'since', '{}', COALESCE(MIN(at), ?) FROM play", (time.time(),))
 
     @property
     def db(self) -> sqlite3.Connection:
@@ -145,14 +151,19 @@ class Store:
         with self.db as db:
             db.execute("INSERT OR REPLACE INTO info VALUES(?,?,?,?)", (key, kind, json.dumps(value, ensure_ascii=False), time.time()))
 
+    def days(self) -> int:
+        """Сколько дней человек пользуется приложением."""
+        since = self.db.execute("SELECT at FROM info WHERE id='app' AND kind='since'").fetchone()["at"]
+        return max(0, int((time.time() - since) // DAY))
+
     def heard(self) -> set[str]:
         return {r["track"] for r in self.db.execute("SELECT DISTINCT track FROM play")}
 
     def favourites(self, count: int) -> list[str]:
         """Случайные песни, которые понравились: от них ищем новое."""
         rows = self.db.execute(
-            f"SELECT id AS track FROM track WHERE {OURS} AND id NOT IN (SELECT track FROM mark WHERE kind='ban') AND "
-            "(id IN (SELECT track FROM mark WHERE kind='like') OR id IN (SELECT track FROM play WHERE value>0))"
+            f"SELECT id AS track FROM track WHERE {OURS} AND id NOT IN (SELECT track FROM mark WHERE kind='ban') AND id NOT IN {SEASONAL} AND "
+            "(id IN (SELECT track FROM mark WHERE kind='like') OR id IN (SELECT track FROM play WHERE value>0 AND by NOT LIKE '%holiday%'))"
         ).fetchall()
         return [r["track"] for r in random.sample(rows, min(count, len(rows)))]
 
@@ -169,10 +180,30 @@ class Store:
         marks = ",".join("?" * len(genres_off))
         rows = self.db.execute(
             f"SELECT * FROM track WHERE broken=0 AND {OURS} AND id NOT IN (SELECT track FROM mark WHERE kind='ban') "
-            f"AND (genre IS NULL OR genre NOT IN ({marks}))",
+            f"AND id NOT IN {SEASONAL} AND (genre IS NULL OR genre NOT IN ({marks}))",
             tuple(genres_off),
         )
         return [to_track(r) for r in rows]
+
+    # ---------- праздники
+    def save_holiday(self, name: str, found: dict[str, tuple[dict, int]]) -> None:
+        self.save_tracks([t for t, _ in found.values()])
+        with self.db as db:
+            db.executemany("INSERT OR REPLACE INTO holiday VALUES(?,?,?)", [(name, i, n) for i, (_, n) in found.items()])
+
+    def holiday(self, name: str) -> list[tuple[Track, int]]:
+        """Песни праздника и в скольких подборках каждая встретилась."""
+        rows = self.db.execute(
+            "SELECT t.*, h.lists FROM holiday h JOIN track t ON t.id=h.track "
+            "WHERE h.name=? AND t.broken=0 AND t.id NOT IN (SELECT track FROM mark WHERE kind='ban')", (name,),
+        )
+        return [(to_track(r), r["lists"]) for r in rows]
+
+    def seasonal(self, track: str) -> bool:
+        return bool(self.db.execute(f"SELECT 1 WHERE ? IN {SEASONAL}", (track,)).fetchone())
+
+    def heard_since(self, at: float) -> dict[str, float]:
+        return {r["track"]: r["at"] for r in self.db.execute("SELECT track, MAX(at) AS at FROM play WHERE at>=? GROUP BY track", (at,))}
 
     # ---------- прослушивания
     def add_play(self, track: str, prev: str | None, by: list[str], jump: bool) -> int:
@@ -212,6 +243,23 @@ class Store:
         )
         return [{**self.public(r), "by": json.loads(r["by"]), "at": r["played"]} for r in rows]
 
+    def portrait(self) -> dict:
+        """Цифры для карточки слушателя. Праздничные песни не считаем."""
+        ours = f"p.by NOT LIKE '%holiday%' AND p.track NOT IN {SEASONAL}"
+        heard = self.db.execute(f"SELECT COUNT(DISTINCT p.track) FROM play p WHERE {ours}").fetchone()[0]
+        tries = self.db.execute(f"SELECT COALESCE(SUM(p.value>0),0), COUNT(*) FROM play p WHERE p.by LIKE '%try%' AND p.value<>0 AND {ours}").fetchone()
+        years = self.db.execute(
+            "SELECT i.value FROM info i WHERE i.kind='facts' AND i.id NOT IN " + SEASONAL + " AND (i.id IN (SELECT track FROM mark WHERE kind='like') "
+            f"OR i.id IN (SELECT p.track FROM play p WHERE p.value>0 AND {ours}))"
+        )
+        decades: dict[int, int] = {}
+        for row in years:
+            year = str(json.loads(row["value"]).get("year") or "")[:4]
+            if year.isdigit():
+                decades[int(year) // 10 * 10] = decades.get(int(year) // 10 * 10, 0) + 1
+        best = max(decades, key=decades.get, default=None)
+        return {"heard": heard, "tries": tuple(tries), "decade": best if best and decades[best] >= 3 else None}
+
     def clear_history(self) -> None:
         """Приложение забывает прослушивания и всё, чему на них научилось."""
         with self.db as db:
@@ -223,10 +271,12 @@ class Store:
             Play(to_track(r), r["played"], r["value"], bool(r["jump"]), tuple(json.loads(r["by"])))
             for r in self.db.execute(
                 "SELECT t.*, p.by, p.jump, p.at AS played, p.value FROM play p JOIN track t ON t.id=p.track "
-                "WHERE p.at>? ORDER BY p.id DESC LIMIT 400", (now - 180 * DAY,),
+                # праздничные песни не говорят о вкусе
+                f"WHERE p.at>? AND p.by NOT LIKE '%holiday%' AND t.id NOT IN {SEASONAL} ORDER BY p.id DESC LIMIT 400", (now - 180 * DAY,),
             )
         ][::-1]
-        marks = self.db.execute("SELECT t.*, m.kind, m.at AS marked FROM mark m JOIN track t ON t.id=m.track").fetchall()
+        marks = self.db.execute("SELECT t.*, m.kind, m.at AS marked FROM mark m JOIN track t ON t.id=m.track "
+                                f"WHERE t.id NOT IN {SEASONAL}").fetchall()
         tries = [p.value * fade(p.at, now) for p in plays if "try" in p.by]
         return History(
             now=now,

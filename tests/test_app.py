@@ -215,3 +215,58 @@ def test_other_sites_cannot_control_the_player(env):
     assert http.get("/api/state", headers={"Host": "evil.test"}).status_code == 403
     assert http.get("/api/state", headers={"Origin": "https://evil.test"}).status_code == 403
     assert http.get("/api/state", headers={"Origin": "http://localhost"}).status_code == 200
+
+
+def test_loudness_is_remembered(env):
+    http, _, tube = env
+    http.get("/api/search?q=Song 1")
+    asked = []
+    tube.loudness = lambda i: asked.append(i) or -18.0
+    for _ in range(2):
+        assert http.get("/api/tracks/yt:v1/loudness").json == {"lufs": -18.0}
+    assert asked == ["yt:v1"]
+    assert http.get("/api/tracks/yt:nope/loudness").status_code == 404
+
+
+def test_listener_card(env):
+    http, store, tube = env
+    store.save_tracks(tube.all)
+    empty = http.get("/api/taste").json
+    assert (empty["kind"], empty["heard"], empty["tries"], empty["decade"]) == ("new", 0, [0, 0], None)
+    for n in range(8):
+        listen(http, f"yt:v{40 + n}", by=["near"], jump=True)
+        http.get(f"/api/tracks/yt:v{40 + n}/facts")
+    listen(http, "yt:v90", heard=5, by=["try"], jump=True)
+    r = http.get("/api/taste").json
+    assert (r["kind"], r["heard"], r["finished"], r["tries"], r["decade"]) == ("loyal", 9, 89, [0, 1], 1990)
+    assert 0 < r["share"] < 0.13  # неудачный эксперимент сделал их реже
+
+
+def test_support_banner_waits_two_weeks(tmp_path):
+    path = tmp_path / "t.db"
+    store = Store(path)
+    state = lambda: create_app(store, Tube(), Facts(), background=False).test_client().get("/api/state").json  # noqa: E731
+    assert state()["days"] == 0 and state()["settings"]["thanked"] is False
+    with store.db as db:
+        db.execute("UPDATE info SET at=at-15*86400 WHERE id='app'")
+    store.close()
+    store = Store(path)  # после перезапуска счёт продолжается
+    store.clear_history()
+    assert state()["days"] == 15
+    http = create_app(store, Tube(), Facts(), background=False).test_client()
+    http.patch("/api/settings", json={"thanked": True}, headers=HEAD)
+    assert http.post("/api/settings/reset", headers=HEAD).json["settings"]["thanked"] is True
+    store.close()
+
+
+def test_old_users_are_counted_from_their_first_song(tmp_path):
+    store = Store(tmp_path / "t.db")
+    store.save_tracks([parse(raw(1))])
+    store.add_play("yt:v1", None, [], False)
+    with store.db as db:
+        db.execute("UPDATE play SET at=at-20*86400")
+        db.execute("DELETE FROM info WHERE id='app'")
+    store.close()
+    store = Store(tmp_path / "t.db")
+    assert store.days() == 20
+    store.close()

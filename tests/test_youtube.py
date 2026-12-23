@@ -175,3 +175,34 @@ def test_only_a_closed_song_is_blamed(env, monkeypatch):
     assert http.get("/api/stream/yt:v2").status_code == 404
     assert http.post("/api/tracks/yt:v2/check", headers=HEAD).json == {"works": False}
     assert "yt:v2" not in {t.id for t in store.pool()}
+
+
+def test_holiday_counts_lists_and_survives_partial_failure():
+    def song(n, **extra):
+        return {"videoId": f"h{n}", "title": f"Snow {n}", "artists": [{"name": f"A{n}", "id": f"UC{n}"}],
+                "videoType": "MUSIC_VIDEO_TYPE_ATV", "length": "3:00"} | extra
+
+    class Api:
+        def search(self, text, filter, limit):
+            return [{"browseId": "VL" + i, "title": t} for i, t in (("a", "Christmas hits"), ("b", "Xmas"), ("c", "Christmas for kids"), ("d", "Summer"), ("e", "Christmas x"))]
+
+        def get_playlist(self, playlist, limit):
+            if playlist == "e":
+                raise OSError("сеть")
+            assert playlist in "ab"
+            own = [song(50 + n, artists=[{"name": "Me", "id": "UCme"}]) for n in range(9)]
+            return {"tracks": [song(1), song(2, title="Snow (karaoke)"), *(own if playlist == "b" else [])]}
+
+    found = YouTube(Api()).holiday("newyear", "en")
+    assert found["yt:h1"][1] == 2 and "yt:h2" not in found and len(found) == 1 + 3
+
+
+@pytest.mark.parametrize("config,value", [
+    ({"trackAbsoluteLoudnessLkfs": -17.93, "loudnessDb": 1}, -17.9), ({"loudnessDb": -3.0, "loudnessTargetLkfs": -7}, -10.0), ({}, None)])
+def test_loudness(config, value):
+    class Api:
+        def _send_request(self, endpoint, body):
+            assert endpoint == "player" and body["videoId"] == "a"
+            return {"playerConfig": {"audioConfig": config}}
+
+    assert YouTube(Api()).loudness("yt:a") == value

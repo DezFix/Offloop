@@ -19,6 +19,7 @@ SESSION_GAP = 6 * 3600  # после такого перерыва начина�
 
 # эксперименты: как часто, сколько реакций нужно узнать до первого и сколько обычных песен между ними
 EXPERIMENT = {"min": 0.05, "mid": 0.13, "max": 0.28}
+AUTO = (0.04, 0.35)  # режим «Сам»: от почти никогда до каждой третьей песни
 LEARN_FIRST = 8
 CALM = 3
 
@@ -164,6 +165,21 @@ def learn(history: History, links: Links) -> Taste:
     return taste
 
 
+def listener(history: History, tries: tuple[int, int]) -> str:
+    """Каким слушателем человек кажется алгоритму. tries: удачные эксперименты и все."""
+    if len(history.rated) < LEARN_FIRST:
+        return "new"
+    good, total = tries
+    if total >= 4 and good * 2 >= total:
+        return "explorer"
+    if sum(value > 0 for _, value, _ in history.rated) < 0.4 * len(history.rated):
+        return "picky"
+    liked = [track.genre for track, value, _ in history.rated if value > 0 and track.genre]
+    if liked and max(map(liked.count, liked)) >= 0.6 * len(liked):
+        return "loyal"
+    return "wide" if len(set(liked)) >= 4 else "easy"
+
+
 # ---------- от чего отталкиваемся
 
 
@@ -215,14 +231,21 @@ def candidates(pool: list[Track], history: History, rest: int, skip: frozenset[s
     return [t for t in fresh if not artist_names(t) & artists], fresh
 
 
+def experiment_share(history: History, power: str) -> float:
+    """Какая доля песен сейчас эксперименты: приложение само подстраивает её под удачные и неудачные."""
+    good, bad = history.tries
+    if power == "auto":  # без реакций около 13 %, как «Иногда»
+        return AUTO[0] + (AUTO[1] - AUTO[0]) * ((good + 1) / (good + bad + 2)) ** 1.8
+    return EXPERIMENT.get(power, EXPERIMENT["mid"]) * min(1.8, max(0.3, 2 * (good + 1) / (good + bad + 2)))
+
+
 def experiment_chance(history: History, power: str) -> float:
     """Сначала узнаём вкус, потом пробуем. Удачные эксперименты учащаются, неудачные редеют."""
     if len(history.rated) < LEARN_FIRST or any("try" in p.by for p in history.recent[-CALM:]):
         return 0.0
     if history.recent and history.recent[-1].value < 0:  # только что пропустили: не время
         return 0.0
-    good, bad = history.tries
-    return EXPERIMENT.get(power, EXPERIMENT["mid"]) * min(1.8, max(0.3, 2 * (good + 1) / (good + bad + 2)))
+    return experiment_share(history, power)
 
 
 def choose_experiment(

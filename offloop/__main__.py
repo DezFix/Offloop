@@ -43,7 +43,7 @@ def main() -> None:
     if window:
         threading.Thread(target=server.run, daemon=True).start()
         window.settings["ALLOW_DOWNLOADS"] = True
-        window.create_window("Offloop", url, width=1240, height=820, min_size=(380, 560), background_color="#17151f")
+        window.create_window("Offloop", url, width=1240, height=820, min_size=(380, 560), background_color="#0d101a")
         window.start()
         return
     if not options.no_open:

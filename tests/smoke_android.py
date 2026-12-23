@@ -74,6 +74,10 @@ def main(apk):
     page = wait("страница Offloop", Page, 90)
     wait("подобранная песня", lambda: page.js("typeof nxt !== 'undefined' && nxt && nxt.track.title"), 60)
     time.sleep(3)
+    shot("0-welcome")
+    assert page.js("view.step") == 0, "нет приветствия при первом запуске"
+    page.js("act('hi', -1)")
+    time.sleep(1)
     shot("1-home")
 
     print("из YouTube Music:", page.js("nxt.track.artist + ' - ' + nxt.track.title"), flush=True)

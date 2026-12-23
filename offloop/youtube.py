@@ -39,6 +39,17 @@ GENRES = {
 }
 # местные разделы вроде «Ukrainian rock»
 LOCAL = {"pop": "pop", "rock": "rock", "hip-hop": "hiphop"}
+# праздники: что искать и какие названия плейлистов подходят
+HOLIDAY = {
+    "newyear": ({"ru": ("новогодние песни", "русские новогодние песни", "песни про зиму и новый год"),
+                     "en": ("Christmas hits", "Christmas classics", "modern Christmas songs")},
+                re.compile(r"новогод|новый год|новым годом|рождеств|зим|christmas|xmas|holiday|new year", re.I)),
+    "love": ({"ru": ("песни о любви", "песни про любовь 14 февраля"), "en": ("Valentine's Day love songs", "best love songs", "love songs classics")},
+             re.compile(r"любв|любов|влюбл|love|valentine", re.I)),
+    "spooky": ({"ru": ("песни на хэллоуин",), "en": ("Halloween party", "Halloween hits", "Halloween classics")},
+               re.compile(r"хэллоуин|хеллоуин|halloween|spooky", re.I)),
+}
+UNFIT = re.compile(r"детск|для детей|\bkids?\b|children|toddler|nursery|караоке|karaoke|bollywood|hindi|tamil|telugu|punjabi", re.I)
 # песни и официальные клипы: в плейлистах YouTube часто стоит клип, берём из него только звук
 MUSIC = {"MUSIC_VIDEO_TYPE_ATV", "MUSIC_VIDEO_TYPE_OMV"}
 CLIP_WORDS = re.compile(r"\s*[(\[][^)\]]*\b(official|video|audio|lyrics?|visuali[sz]er|hd|4k|клип)\b[^)\]]*[)\]]", re.I)
@@ -203,6 +214,39 @@ class YouTube:
         lists = self.genre_lists(genre)
         return [t for p in rng.sample(lists, min(2, len(lists))) for t in self.playlist(p["id"], genre)]
 
+    def holiday(self, name: str, lang: str = "ru") -> dict[str, tuple[dict, int]]:
+        """Песни праздника и в скольких подборках каждая встретилась. По-русски ищем и русские, и зарубежные."""
+        words, fits = HOLIDAY[name]
+        asks = [*(words["ru"] if lang == "ru" else ()), *words["en"]]
+
+        def quiet(work, *args):
+            try:
+                return work(*args)
+            except Offline as e:
+                return e
+
+        def find(text):
+            found = self._ask(lambda api: api.search(text, filter="playlists", limit=20))
+            good = [p for p in found if fits.search(p.get("title") or "") and not UNFIT.search(p["title"])]
+            return [p["browseId"].removeprefix("VL") for p in good if p.get("browseId")][:5]
+
+        with ThreadPoolExecutor(6) as pool:
+            parts = list(pool.map(lambda text: quiet(find, text), asks))
+            ids = dict.fromkeys(i for part in parts if not isinstance(part, Offline) for i in part)
+            lists = list(pool.map(lambda i: quiet(self.playlist, i), ids))
+        trouble = next((x for x in [*parts, *lists] if isinstance(x, Offline)), None)
+        found: dict[str, tuple[dict, int]] = {}
+        for tracks in lists:
+            by_artist: dict[str, int] = {}
+            for t in {t["id"]: t for t in tracks}.values() if not isinstance(tracks, Offline) else ():
+                who = t["artist_id"] or t["artist"]
+                by_artist[who] = by_artist.get(who, 0) + 1
+                if by_artist[who] <= 3 and not VERSION.search(t["title"]):  # авторы часто собирают плейлист из одних своих песен
+                    found[t["id"]] = t, found.get(t["id"], (t, 0))[1] + 1
+        if not found and trouble:
+            raise trouble
+        return found
+
     def _about(self, channel: str) -> str | None:
         """Описание по-русски. Остальное в русском ответе разбирается хуже."""
         try:
@@ -241,6 +285,16 @@ class YouTube:
         }
 
     # ---------- звук
+    def loudness(self, track_id: str) -> float | None:
+        """Громкость всей песни в LUFS: YouTube измерил её сам. Обычно от -18 (тихая) до -5 (громкая)."""
+        body = {"videoId": track_id.removeprefix("yt:"),
+                "playbackContext": {"contentPlaybackContext": {"signatureTimestamp": int(time.time() // 86400) - 1}}}
+        config = self._ask(lambda api: (api._send_request("player", body).get("playerConfig") or {}).get("audioConfig") or {})
+        value = config.get("trackAbsoluteLoudnessLkfs")
+        if value is None and "loudnessDb" in config:
+            value = config["loudnessDb"] + config.get("loudnessTargetLkfs", -7)
+        return round(value, 1) if isinstance(value, (int, float)) else None
+
     def _extract(self, video: str) -> dict:
         from yt_dlp import YoutubeDL
         from yt_dlp.utils import YoutubeDLError

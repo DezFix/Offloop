@@ -1,3 +1,5 @@
+<img src="packaging/logo.png" width="140" alt="">
+
 # Offloop
 
 > A music player that finds new songs for you, so you don't have to look for them.
@@ -11,10 +13,11 @@ Streaming services tend to play the same songs in circles. Offloop does the oppo
 ## Features
 
 - **Surprise me**: one button plays a song you haven't heard. The next song stays hidden until you peek.
-- **Learns your taste** on your device, with occasional experiments in other genres. You choose how often.
+- **Holiday surprises**: a separate card for New Year, Valentine's Day and Halloween. Holiday songs don't affect your taste.
+- **Learns your taste** on your device, with occasional experiments in other genres. You choose how often. A listener card shows what it thinks of you.
 - **No repeats**: played songs don't come back unless you play them yourself or change the setting.
 - **Song card**: album, year, genre, artist, similar artists and synced lyrics.
-- **10-band equalizer** with presets, low and high cut filters, stereo width, loudness levelling, crossfade and a sleep timer.
+- **10-band equalizer** right next to the volume, with presets, low and high cut filters, stereo width, the same loudness for every song, crossfade and a sleep timer.
 - **Optional Google sync**: the same playlists and liked songs on your PC, phone and in YouTube Music. [How to set it up](docs/GOOGLE.md) (in Russian, the steps are also in the app).
 - **No ads, no telemetry, no account needed.** Your data stays on your device.
 
@@ -42,6 +45,10 @@ Without its own window: `offloop --browser`. Tests: `pip install -e ".[dev]"`, t
 Offloop is not affiliated with Google, YouTube, Deezer or LRCLIB. It plays YouTube Music audio through unofficial libraries ([ytmusicapi](https://github.com/sigma67/ytmusicapi), [yt-dlp](https://github.com/yt-dlp/yt-dlp)). This goes against the YouTube Terms of Service and may stop working at any time. Use it at your own risk. Songs are not saved to disk. If you like an artist, support them.
 
 Documentation for developers is in [docs](docs/ARCHITECTURE.md), in Russian.
+
+## Support
+
+Offloop is free and has no ads. If you like it, you can [buy me a coffee on Ko-fi](https://ko-fi.com/dezfix).
 
 ## License
 

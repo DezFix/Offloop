@@ -8,11 +8,11 @@ ACTIONS = ("toggle", "next", "prev", "wow", "like", "ban")
 BLOCKS = ("wow", "recent", "fresh", "pls")
 
 CHOICES = {
-    "power": ("min", "mid", "max"),
+    "power": ("auto", "min", "mid", "max"),
     "rest": (0, 1, 3, 7, 30),
     "after": ("wow", "loop", "stop"),
     "theme": ("dark", "light", "auto"),
-    "hot": ("#ffb84d", "#5fd6a8", "#6db8ff", "#ff8fb1", "#b79cff"),
+    "hot": ("logo", "#ffb84d", "#5fd6a8", "#6db8ff", "#ff8fb1", "#b79cff"),
     "size": ("small", "mid", "big"),
     "first": ("home", "find", "lib"),
     "eq": ("flat", "bass", "voice", "soft", "rock", "pop", "dance", "classic", "own"),
@@ -20,7 +20,7 @@ CHOICES = {
     "lowcut": (0, 40, 80, 120, 200),
     "highcut": (0, 16000, 12000, 8000, 5000),
 }
-FLAGS = ("open", "right", "level", "motion", "eqon")
+FLAGS = ("open", "right", "level", "same", "motion", "eqon", "holidays", "welcomed", "thanked")
 RANGES = {"fade": (0, 12), "vol": (0, 100), "width": (0, 200)}
 BANDS, BAND_MAX = 10, 12  # полосы эквалайзера и предел в децибелах
 LISTS = {"off": tuple(GENRES), "love": tuple(GENRES)}
@@ -28,10 +28,10 @@ LISTS = {"off": tuple(GENRES), "love": tuple(GENRES)}
 
 def defaults() -> dict:
     return {
-        "power": "mid", "open": False, "rest": 0, "after": "wow", "off": [], "love": [],
-        "theme": "dark", "hot": "#ffb84d", "size": "mid", "motion": True, "right": True, "first": "home",
+        "power": "auto", "open": False, "rest": 0, "after": "wow", "off": [], "love": [], "holidays": True, "welcomed": False, "thanked": False,
+        "theme": "dark", "hot": "logo", "size": "mid", "motion": True, "right": True, "first": "home",
         "home": [[b, True] for b in BLOCKS],
-        "fade": 4, "level": True, "eq": "flat", "eqon": True, "bands": [0] * BANDS, "lowcut": 0, "highcut": 0, "width": 100, "lang": "auto", "vol": 70,
+        "fade": 4, "level": True, "same": True, "eq": "flat", "eqon": True, "bands": [0] * BANDS, "lowcut": 0, "highcut": 0, "width": 100, "lang": "auto", "vol": 70,
         "keys": {"toggle": "Space", "next": "KeyN", "prev": "KeyP", "wow": "KeyU", "like": "KeyL", "ban": "KeyX"},
     }
 

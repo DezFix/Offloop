@@ -7,15 +7,17 @@ import random
 import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from flask import Flask, Response, jsonify, request, send_from_directory
 
 from . import __version__
-from .core import Choice, Track, anchors, choose_next, learn, shelf
+from .core import LEARN_FIRST, Choice, Track, anchors, choose_next, experiment_share, learn, listener, shelf
 from .db import Store
 from .google import Google, Trouble
+from .holidays import choose as choose_festive, current, started
 from .info import Info
 from .settings import clean, defaults
 from .youtube import GENRES, Gone, Offline, YouTube
@@ -23,14 +25,14 @@ from .youtube import GENRES, Gone, Offline, YouTube
 log = logging.getLogger("offloop")
 LOCAL = {"127.0.0.1", "localhost"}
 ENOUGH = 40  # столько песен хватает для хорошего выбора
-REASONS = ("near", "try")  # почему выбрана песня
+REASONS = ("near", "try", "holiday")  # почему выбрана песня
 
 
 def error(code: int, name: str, text: str):
     return jsonify(error=name, text=text), code
 
 
-def create_app(store: Store, youtube: YouTube | None = None, info: Info | None = None, google: Google | None = None, background: bool = True) -> Flask:
+def create_app(store: Store, youtube: YouTube | None = None, info: Info | None = None, google: Google | None = None, background: bool = True, today=date.today) -> Flask:
     app = Flask(__name__, static_folder=None)
     app.json.ensure_ascii = False
     app.config["MAX_CONTENT_LENGTH"] = 256 * 1024
@@ -39,7 +41,7 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
     if background:
         threading.Thread(target=google.run, daemon=True).start()
     web = Path(__file__).parent / "web"
-    filling, guard = threading.Lock(), threading.Lock()
+    filling, guard, festive_guard = threading.Lock(), threading.Lock(), threading.Lock()
     exploring: dict[str, threading.Lock] = {}
 
     def settings() -> dict:
@@ -114,9 +116,10 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
 
         threading.Thread(target=run, daemon=True).start()
 
-    def fill(track: dict) -> None:
+    def fill(track: dict, festive: bool) -> None:
         """Пока играет песня: похожие, сведения о ней и свежий запас для экспериментов."""
-        explore(track["id"])
+        if not festive:  # похожие на праздничную тоже праздничные: в обычном запасе они не нужны
+            explore(track["id"])
         try:
             facts(track)
         except Offline as e:
@@ -128,6 +131,26 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
             tired = store.heard()
             if sum(t.genre == genre and t.id not in tired for t in store.pool(s["off"])) < ENOUGH * 4:
                 fetch([genre])
+
+    def holiday() -> str | None:
+        return current(today()) if settings()["holidays"] else None
+
+    def stock_up(name: str, lang: str) -> None:
+        """Набрать песен праздника, если их ещё нет. Список живёт 30 дней."""
+        with festive_guard:
+            if store.info("holiday:" + name, lang) is None:
+                found = youtube.holiday(name, lang)
+                store.save_holiday(name, found)
+                store.save_info("holiday:" + name, lang, {"songs": len(found)} if found else {})
+
+    def pick_festive(name: str, lang: str, skip: frozenset[str]) -> Choice | None:
+        try:
+            stock_up(name, lang)
+        except Offline:
+            if not store.holiday(name):
+                raise
+        track = choose_festive(store.holiday(name), store.heard_since(started(name, today())), skip)
+        return Choice(track, ("holiday",)) if track else None
 
     def warm(ids: list[str]) -> None:
         """Узнать адрес звука заранее, чтобы песня началась сразу."""
@@ -222,6 +245,8 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
     def state():
         return jsonify(
             version=__version__,
+            holiday=holiday(),
+            days=store.days(),
             settings=settings(),
             genres=list(GENRES),
             liked=store.marked("like"),
@@ -235,7 +260,14 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
         """Несколько песен, которых ещё не было, для главной."""
         s = settings()
         history, seeds = store.for_algorithm(s["love"]), store.favourites(6)
-        later(lambda: explore_all(seeds))
+        name, lang = holiday(), "en" if request.args.get("lang") == "en" else "ru"
+
+        def ahead():
+            explore_all(seeds)
+            if name:  # чтобы праздник начался сразу после нажатия
+                stock_up(name, lang)
+
+        later(ahead)
         links = store.links([t.id for t, _, _ in history.rated])
         found = shelf(store.pool(s["off"]), history, links, s["rest"], 12)
         return jsonify(tracks=[store.track(t.id) for t in found])
@@ -243,15 +275,18 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
     @app.get("/api/taste")
     def taste():
         """Чему приложение научилось: видно в настройках."""
-        history = store.for_algorithm(settings()["love"])
+        s = settings()
+        history, about = store.for_algorithm(s["love"]), store.portrait()
         known = learn(history, {})
         names = {t.who: t.artist for t, _, _ in history.rated}
         artists = sorted((a for a, v in known.artist.items() if v > 0.3), key=known.artist.get, reverse=True)
-        good, bad = history.tries
         return jsonify(
+            kind=listener(history, about["tries"]), heard=about["heard"], decade=about["decade"], tries=about["tries"],
+            finished=round(100 * sum(v > 0 for _, v, _ in history.rated) / max(1, len(history.rated))),
+            share=round(experiment_share(history, s["power"]), 3), need=LEARN_FIRST,
             genres=sorted(([g, round(known.of_genre(g), 2)] for g in known.genre), key=lambda x: -x[1]),
             artists=[names[a] for a in artists[:12]],
-            rated=len(history.rated), tries=[round(good, 1), round(bad, 1)],
+            rated=len(history.rated),
         )
 
     # ---------- музыка
@@ -260,7 +295,13 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
         body = request.get_json()
         wish = body.get("surprise")
         now = store.core_track(body.get("now"))
-        choice, spare = pick(now, frozenset(map(str, body.get("skip") or [])), wish if isinstance(wish, bool) else None)
+        skip, name = frozenset(map(str, body.get("skip") or [])), holiday()
+        if name and body.get("holiday") == name:  # праздник мог закончиться, пока приложение открыто
+            choice, spare = pick_festive(name, "en" if body.get("lang") == "en" else "ru", skip), None
+        else:
+            if now and store.seasonal(now.id):
+                now = None
+            choice, spare = pick(now, skip, wish if isinstance(wish, bool) else None)
         if not choice:
             return error(404, "empty", "Нечего предложить")
         warm([c.track.id for c in (choice, spare) if c])
@@ -304,6 +345,17 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
     def track_facts(track_id):
         track = store.track(track_id)
         return jsonify(facts(track)) if track else error(404, "no_track", "Такой песни нет")
+
+    @app.get("/api/tracks/<track_id>/loudness")
+    def track_loudness(track_id):
+        if not store.track(track_id):
+            return error(404, "no_track", "Такой песни нет")
+        known = store.info(track_id, "loudness")
+        if known is None:
+            value = youtube.loudness(track_id)
+            known = {} if value is None else {"lufs": value}
+            store.save_info(track_id, "loudness", known)
+        return jsonify(known)
 
     @app.get("/api/tracks/<track_id>/lyrics")
     def track_lyrics(track_id):
@@ -374,7 +426,8 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
             return error(404, "no_track", "Такой песни нет")
         by = [r for r in REASONS if r in (body.get("by") or [])]
         play_id = store.add_play(now["id"], body.get("prev"), by, bool(body.get("jump")))
-        later(lambda: fill(now))
+        festive = "holiday" in by or store.seasonal(now["id"])
+        later(lambda: fill(now, festive))
         return jsonify(id=play_id)
 
     @app.post("/api/plays/<int:play_id>/end")
@@ -461,7 +514,9 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
 
     @app.post("/api/settings/reset")
     def reset():
+        seen = {k: settings()[k] for k in ("welcomed", "thanked")}
         store.reset_settings()
+        store.save_settings(seen)  # приветствие и просьбу о поддержке показываем один раз
         return jsonify(settings=settings())
 
     return app

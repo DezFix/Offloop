@@ -123,3 +123,29 @@ def test_same_band_in_two_alphabets():
 
 def test_empty_pool():
     assert choose_next([], history(), {}, {}) is None
+
+
+def test_listener_kinds():
+    from offloop.core import listener
+
+    def seen(*rated):
+        return History(rated=[(Track(f"t{n}", "T", "A", genre=g), v, 0.0) for n, (g, v) in enumerate(rated)])
+
+    rock, mix = [("rock", 0.4)] * 9, [(g, 0.4) for g in ("rock", "pop", "jazz", "folk") * 3]
+    assert listener(seen(*rock[:7]), (0, 0)) == "new"
+    assert listener(seen(*rock), (0, 0)) == "loyal"
+    assert listener(seen(*rock), (2, 4)) == "explorer"
+    assert listener(seen(*mix), (1, 4)) == "wide"
+    assert listener(seen(*mix[:3], *[("pop", -0.3)] * 9), (0, 0)) == "picky"
+    assert listener(seen(*[(None, 0.4)] * 9), (0, 0)) == "easy"
+
+
+def test_auto_mode_finds_the_frequency_itself():
+    from offloop.core import experiment_share
+
+    def share(good, bad, power="auto"):
+        return experiment_share(History(tries=(good, bad)), power)
+
+    assert abs(share(0, 0) - share(0, 0, "mid")) < 0.01  # пока ничего не известно, как «Иногда»
+    assert share(0, 6) < 0.06 < share(0, 1) < share(0, 0) < share(1, 0) < 0.25 < share(6, 0) <= 0.35
+    assert share(0, 6) < share(0, 6, "max") and share(9, 0) > share(9, 0, "mid")
