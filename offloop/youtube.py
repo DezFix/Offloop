@@ -164,6 +164,7 @@ class YouTube:
         self._api = self._russian = api
         self._lock = threading.Lock()
         self._sections: dict[str, str] = {}
+        self._sections_lock = threading.Lock()
         self._lists: dict[str, list[dict]] = {}
         self._urls: dict[str, tuple[dict, float]] = {}
         self._busy: dict[str, threading.Lock] = {}
@@ -209,10 +210,11 @@ class YouTube:
         return found
 
     def sections(self) -> dict[str, str]:
-        if not self._sections:
-            answer = self._ask(lambda api: api.get_mood_categories())
-            self._sections = {i["title"]: i["params"] for part in answer.values() for i in part}
-        return self._sections
+        with self._sections_lock:  # ответы бывают разными: список один на всех и потом не меняется
+            if not self._sections:
+                answer = self._ask(lambda api: api.get_mood_categories())
+                self._sections = {i["title"]: i["params"] for part in answer.values() for i in part}
+            return self._sections
 
     def local_styles(self) -> dict[str, str]:
         """Разделы страны слушателя и наш жанр: {"Ukrainian rock": "rock"}."""
@@ -221,13 +223,13 @@ class YouTube:
 
     def lists(self, group: tuple[str, ...], local: str | None = None) -> list[dict]:
         """Готовые плейлисты из разделов YouTube Music."""
-        self.sections()
-        names = [n for n in group if n in self._sections]
+        sections = self.sections()
+        names = [n for n in group if n in sections]
         names += [n for n, genre in self.local_styles().items() if genre == local]
         found: list[list[dict]] = []
         for name in names:
             if name not in self._lists:
-                body = {"browseId": "FEmusic_moods_and_genres_category", "params": self._sections[name]}
+                body = {"browseId": "FEmusic_moods_and_genres_category", "params": sections[name]}
                 self._lists[name] = self._ask(lambda api: parse_lists(api._send_request("browse", body)))
             found.append(self._lists[name])
         # по очереди из каждого раздела, чтобы первый не вытеснил остальные

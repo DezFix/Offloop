@@ -1,6 +1,8 @@
 """YouTube Music без сети: подделаны ответы библиотеки и сервера звука."""
 
 import random
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -206,3 +208,25 @@ def test_loudness(config, value):
             return {"playerConfig": {"audioConfig": config}}
 
     assert YouTube(Api()).loudness("yt:a") == value
+
+
+def test_sections_are_asked_once_even_by_many_threads():
+    """Ответы YouTube бывают разными: раздел, найденный одним потоком, не должен пропасть у другого."""
+    class Api:
+        asked = 0
+
+        def get_mood_categories(self):
+            self.asked += 1
+            last = self.asked > 1
+            time.sleep(0.02 * self.asked)
+            return {"x": [{"title": t, "params": t} for t in (["Pop"] if last else ["Pop", "K-Pop"])]}
+
+        def _send_request(self, what, body):
+            time.sleep(0.02)
+            return {}
+
+    api = Api()
+    tube = YouTube(api)
+    with ThreadPoolExecutor(10) as pool:
+        assert list(pool.map(tube.genre_lists, ["pop"] * 10)) == [[]] * 10
+    assert api.asked == 1

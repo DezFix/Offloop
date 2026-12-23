@@ -361,7 +361,7 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
             explore_all(seeds)
             if name:  # чтобы праздник начался сразу после нажатия
                 stock_up(name, lang)
-            for kind in finds.KINDS:
+            for kind in finds.KINDS if store.heard() else ():  # на первом запуске важнее первая песня
                 dig(kind)
 
         later(ahead)
