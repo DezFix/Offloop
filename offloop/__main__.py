@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import faulthandler
 import logging
 import os
 import sys
@@ -32,7 +33,11 @@ def main() -> None:
     args.add_argument("--no-open", action="store_true", help="только сервер, ничего не открывать")
     args.add_argument("--port", type=int, default=0, help="порт, по умолчанию любой свободный")
     options = args.parse_args()
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    log = os.environ.get("OFFLOOP_LOG")  # для проверок сборки: у готовой программы консоли нет
+    logging.basicConfig(level=logging.INFO, format="%(relativeCreated)d %(threadName)s %(levelname)s %(name)s: %(message)s" if log else "%(levelname)s %(name)s: %(message)s",
+                        **({"filename": log, "encoding": "utf-8"} if log else {}))
+    if log:
+        faulthandler.dump_traceback_later(50, repeat=True, file=open(log + ".stacks", "w"))  # где стоят потоки, если всё зависло
 
     single = None
     if sys.platform == "win32" and not options.browser and not options.no_open:
