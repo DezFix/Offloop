@@ -186,13 +186,17 @@ if __name__ == "__main__":
     except BaseException:
         # эмулятор на серверах GitHub иногда падает сам: тогда сборка повторит проверку
         if not alive():
-            print("ЭМУЛЯТОР УПАЛ")
+            print("ЭМУЛЯТОР УПАЛ", flush=True)
             open("shots/emulator-died", "w").close()
             os._exit(1)
         raise
     finally:
-        shot("last")
-        log = adb("logcat", "-d", check=False)
-        with open("shots/log.txt", "w", encoding="utf-8") as f:
-            f.write(log)
-        print("\n".join(line for line in log.splitlines() if "Offloop:" in line or " Offloop " in line)[-6000:])
+        # снимок и журнал только для разбора: если эмулятор упал уже здесь, на итог проверки это не влияет
+        try:
+            shot("last")
+            log = adb("logcat", "-d", check=False)
+            with open("shots/log.txt", "w", encoding="utf-8") as f:
+                f.write(log)
+            print("\n".join(line for line in log.splitlines() if "Offloop:" in line or " Offloop " in line)[-6000:])
+        except subprocess.TimeoutExpired:
+            print("Журнал не собрался: эмулятор не отвечает")
