@@ -16,6 +16,7 @@ CHOICES = {
     "size": ("small", "mid", "big"),
     "first": ("home", "find", "lib"),
     "eq": ("flat", "bass", "voice", "soft", "rock", "pop", "dance", "classic", "own"),
+    "tray": ("close", "min", "off"),
     "lang": ("auto", "ru", "en"),
     "lowcut": (0, 40, 80, 120, 200),
     "highcut": (0, 16000, 12000, 8000, 5000),
@@ -31,7 +32,7 @@ def defaults() -> dict:
         "power": "auto", "open": False, "rest": 0, "after": "wow", "off": [], "love": [], "holidays": True, "welcomed": False, "thanked": False, "updates": True,
         "theme": "dark", "hot": "logo", "size": "mid", "motion": True, "right": True, "first": "home",
         "home": [[b, True] for b in BLOCKS],
-        "fade": 4, "level": True, "same": True, "eq": "flat", "eqon": True, "bands": [0] * BANDS, "lowcut": 0, "highcut": 0, "width": 100, "lang": "auto", "vol": 70,
+        "fade": 4, "level": True, "same": True, "eq": "flat", "eqon": True, "bands": [0] * BANDS, "lowcut": 0, "highcut": 0, "width": 100, "lang": "auto", "tray": "close", "vol": 70,
         "keys": {"toggle": "Space", "next": "KeyN", "prev": "KeyP", "wow": "KeyU", "like": "KeyL", "ban": "KeyX"},
     }
 

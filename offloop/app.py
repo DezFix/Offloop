@@ -15,18 +15,20 @@ import segno
 from flask import Flask, Response, jsonify, request, send_from_directory
 
 from . import __version__
-from .core import LEARN_FIRST, Choice, Track, anchors, choose_next, experiment_share, learn, listener, shelf
+from .core import LEARN_FIRST, VERSION, Choice, Track, anchors, choose_next, experiment_share, learn, listener, mix, shelf
 from .db import Store
 from .google import Google, Trouble
 from .holidays import choose as choose_festive, current, started
 from .info import Info
 from .settings import clean, defaults
+from .tray import clean_menu
 from .update import Updater
 from .window import ACTIONS, Desktop
-from .youtube import GENRES, Gone, Offline, YouTube
+from .youtube import GENRES, STYLES, THEMES, Gone, Offline, YouTube
 
 log = logging.getLogger("offloop")
 LOCAL = {"127.0.0.1", "localhost"}
+MIX = 30  # песен в миксе на тему
 ENOUGH = 40  # столько песен хватает для хорошего выбора
 REASONS = ("near", "try", "holiday")  # почему выбрана песня
 
@@ -53,6 +55,8 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
 
     def settings() -> dict:
         return defaults() | clean(store.settings())
+
+    desktop.where = lambda: settings()["tray"]
 
     # ---------- запас песен
     def fetch(genres: list[str]) -> None:
@@ -96,6 +100,22 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
 
         with ThreadPoolExecutor(3) as pool:
             return next(filter(None, list(pool.map(one, ids))), None)
+
+    def nearest(links: dict[str, dict[str, int]], omit: set[str], count: int, artist: str = "") -> list[tuple[dict, str]]:
+        """Самые похожие песни и на какую похожи. Сначала похожие сразу на несколько, по одной от артиста."""
+        score, best = {}, {}
+        for seed, ranks in links.items():
+            for i, rank in ranks.items():
+                if i not in omit:
+                    score[i] = score.get(i, 0) + 1 / (10 + rank)
+                    if i not in best or rank < links[best[i]][i]:
+                        best[i] = seed
+        found, artists = [], {artist}
+        for t in store.playable(sorted(score, key=score.get, reverse=True)[:300]):
+            if len(found) < count and t["artist"] not in artists and not VERSION.search(t["title"]):
+                artists.add(t["artist"])
+                found.append((t, best[t["id"]]))
+        return found
 
     def facts(track: dict) -> dict:
         """Альбом, год и жанр. Жанр запоминаем: по нему приложение учится."""
@@ -324,11 +344,18 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
         genre, text = request.args.get("genre"), request.args.get("q", "").strip()
         playlist = request.args.get("list", "")
         genre = genre if genre in GENRES else None
+        style, sections, local = request.args.get("style", ""), None, None
+        if style in STYLES:
+            sections, genre = STYLES[style]
+        elif style.startswith("local:"):  # раздел страны слушателя
+            local = youtube.local_styles().get(style[6:])
+            if local:
+                sections, genre = (style[6:],), local
         tracks, lists = [], []
         if re.fullmatch(r"[\w-]{10,80}", playlist):
             tracks = youtube.playlist(playlist, genre)
-        elif genre:
-            lists = youtube.genre_lists(genre)
+        elif sections or genre:
+            lists = youtube.lists(sections) if sections else youtube.genre_lists(genre)
 
             def one(p):
                 try:
@@ -346,6 +373,40 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
         store.save_tracks(tracks)
         banned = {t["id"] for t in store.marked("ban")}
         return jsonify(tracks=[t for t in tracks if t["id"] not in banned][:100], lists=lists[:9])
+
+    @app.get("/api/styles")
+    def styles():
+        """Жанры страны слушателя: их знает только YouTube Music."""
+        return jsonify(local=list(youtube.local_styles()))
+
+    @app.get("/api/library")
+    def library():
+        opened = store.mixes()
+        return jsonify(mixes=sorted(THEMES, key=lambda t: -opened.get(t, 0)), artists=store.top_artists(12))
+
+    @app.post("/api/mix/<theme>")
+    def themed(theme):
+        """Микс на тему: новый каждый день или по просьбе."""
+        if theme not in THEMES:
+            return error(404, "no_theme", "Такой темы нет")
+        again, day = bool(request.get_json().get("again")), today().isoformat()
+        saved = store.mix(theme)
+        if not saved or saved["day"] != day or again:
+            try:
+                found = youtube.themed(theme)
+                store.save_tracks(found)
+                s = settings()
+                history = store.for_algorithm(s["love"])
+                pool = [store.core_track(t["id"]) for t in store.playable([t["id"] for t in found])]
+                chosen = mix([t for t in pool if t.genre not in s["off"]], history, store.links([t.id for t, _, _ in history.rated]), s["rest"], MIX)
+            except Offline:
+                if not saved or again:
+                    raise
+            else:
+                if chosen or not saved:
+                    saved = {"day": day, "tracks": [t.id for t in chosen], "opened": saved["opened"] if saved else 0}
+        store.save_info(theme, "mix", saved | {"opened": saved["opened"] + (not again)})
+        return jsonify(tracks=store.playable(saved["tracks"]))
 
     # ---------- сведения
     @app.get("/api/tracks/<track_id>/facts")
@@ -374,6 +435,25 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
             known = info.lyrics(track)
             store.save_info(track_id, "lyrics", known)
         return jsonify(known)
+
+    @app.get("/api/tracks/<track_id>/card")
+    def track_card(track_id):
+        """Своё о песне: сколько раз слушали и что на неё похоже."""
+        if not store.track(track_id):
+            return error(404, "no_track", "Такой песни нет")
+        return jsonify(store.listened(track_id))
+
+    @app.get("/api/tracks/<track_id>/similar")
+    def track_similar(track_id):
+        track = store.track(track_id)
+        if not track:
+            return error(404, "no_track", "Такой песни нет")
+        problem = explore_all([track_id])
+        near = store.links([track_id]).get(track_id, {})
+        if problem and not near:
+            raise problem
+        found = nearest({track_id: near}, {track_id}, 12, track["artist"])
+        return jsonify(tracks=[t for t, _ in found])
 
     @app.get("/api/artists/<artist_id>")
     def artist(artist_id):
@@ -460,11 +540,39 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
     # ---------- плейлисты
     @app.post("/api/playlists")
     def add_playlist():
+        body = request.get_json()
+        name, tracks = str(body.get("name") or "").strip()[:80], body.get("tracks") or []
+        if not name:
+            return error(400, "no_name", "Нужно название")
+        playlist = store.add_playlist(name)
+        for t in store.playable(list(map(str, tracks))[:200]):
+            store.set_item(playlist, t["id"], True)
+        google.poke()
+        return jsonify(id=playlist)
+
+    @app.patch("/api/playlists/<int:playlist>")
+    def rename_playlist(playlist):
         name = str(request.get_json().get("name") or "").strip()[:80]
         if not name:
             return error(400, "no_name", "Нужно название")
+        store.rename_playlist(playlist, name)
         google.poke()
-        return jsonify(id=store.add_playlist(name))
+        return jsonify(name=name)
+
+    @app.get("/api/playlists/<int:playlist>/about")
+    def playlist_about(playlist):
+        return jsonify(albums=store.albums(playlist), google=store.in_google(playlist))
+
+    @app.get("/api/playlists/<int:playlist>/similar")
+    def playlist_similar(playlist):
+        """Что подойдёт в плейлист: похожее на несколько случайных песен из него."""
+        inside = {t["id"]: t for p in store.playlists() if p["id"] == playlist for t in p["tracks"]}
+        seeds = random.sample(list(inside), min(4, len(inside)))
+        problem = explore_all(seeds)
+        links = store.links(seeds)
+        if problem and not links:
+            raise problem
+        return jsonify(tracks=[t | {"to": inside[seed]["title"]} for t, seed in nearest(links, set(inside), 6)])
 
     @app.delete("/api/playlists/<int:playlist>")
     def drop_playlist(playlist):
@@ -492,6 +600,15 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
         desktop.act(what)
         return jsonify(desktop.state())
 
+    @app.put("/api/tray")
+    def tray():
+        """Что играет и как называются пункты меню: язык знает только страница."""
+        data = clean_menu(request.get_json())
+        if not data:
+            return error(400, "bad_menu", "Нет такого действия")
+        desktop.tell(data)
+        return jsonify(ok=True)
+
     @app.get("/api/update")
     def update_state():
         return jsonify(updater.state())
@@ -508,7 +625,7 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
             if updater.kind == "apk":
                 return jsonify(path=str(updater.file) if updater.whole() else None)
             updater.restart = True
-            desktop.act("close")
+            desktop.act("quit")
         else:
             return error(404, "not_found", "Нет такого действия")
         return jsonify(updater.state())

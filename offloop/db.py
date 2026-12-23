@@ -152,6 +152,36 @@ class Store:
         with self.db as db:
             db.execute("INSERT OR REPLACE INTO info VALUES(?,?,?,?)", (key, kind, json.dumps(value, ensure_ascii=False), time.time()))
 
+    # ---------- миксы на темы
+    def mix(self, theme: str) -> dict | None:
+        """Последний собранный микс: день, песни и сколько раз тему открывали. Не устаревает: пригодится без сети."""
+        row = self.db.execute("SELECT value FROM info WHERE id=? AND kind='mix'", (theme,)).fetchone()
+        return json.loads(row["value"]) if row else None
+
+    def mixes(self) -> dict[str, int]:
+        """Сколько раз открывали каждую тему."""
+        return {r["id"]: json.loads(r["value"])["opened"] for r in self.db.execute("SELECT id, value FROM info WHERE kind='mix'")}
+
+    def playable(self, ids: list[str]) -> list[dict]:
+        """Песни в том же порядке, без сломанных и запрещённых."""
+        marks = ",".join("?" * len(ids))
+        rows = {r["id"]: self.public(r) for r in self.db.execute(
+            f"SELECT * FROM track WHERE id IN ({marks}) AND broken=0 AND id NOT IN (SELECT track FROM mark WHERE kind='ban')", ids)}
+        return [rows[i] for i in ids if i in rows]
+
+    def top_artists(self, count: int) -> list[dict]:
+        """Кого слушают чаще всего. Пропущенные и праздничные песни не считаются."""
+        rows = self.db.execute(  # MAX(p.at): имя и картинка берутся из последней песни артиста
+            "SELECT t.artist_id AS id, t.artist AS name, t.art AS art, MAX(p.at), COUNT(*) AS n FROM play p JOIN track t ON t.id=p.track "
+            f"WHERE t.artist_id LIKE 'yt:%' AND p.value>=0 AND p.heard>=30 AND p.by NOT LIKE '%holiday%' AND t.id NOT IN {SEASONAL} "
+            "GROUP BY t.artist_id ORDER BY n DESC, MAX(p.at) DESC LIMIT ?", (count,),
+        ).fetchall()
+        found = []
+        for r in rows:
+            known = self.info(r["id"], "artist") or self.info(r["id"], "artist-en") or {}
+            found.append({"id": r["id"], "name": known.get("name") or r["name"].split(", ")[0], "art": known.get("art") or r["art"]})
+        return found
+
     def days(self) -> int:
         """Сколько дней человек пользуется приложением."""
         since = self.db.execute("SELECT at FROM info WHERE id='app' AND kind='since'").fetchone()["at"]
@@ -265,6 +295,7 @@ class Store:
         """Приложение забывает прослушивания и всё, чему на них научилось."""
         with self.db as db:
             db.execute("DELETE FROM play")
+            db.execute("DELETE FROM info WHERE kind='mix'")
 
     def for_algorithm(self, love: list[str]) -> History:
         now = time.time()
@@ -330,6 +361,20 @@ class Store:
     def rename_playlist(self, playlist: int, name: str) -> None:
         with self.db as db:
             db.execute("UPDATE playlist SET name=? WHERE id=?", (name, playlist))
+
+    def albums(self, playlist: int) -> dict[str, str]:
+        """Альбомы песен плейлиста, которые уже известны."""
+        rows = self.db.execute(
+            "SELECT i.track, f.value FROM playlist_item i JOIN info f ON f.id=i.track AND f.kind='facts' WHERE i.playlist=?", (playlist,))
+        return {r["track"]: album for r in rows if (album := json.loads(r["value"]).get("album"))}
+
+    def in_google(self, playlist: int) -> bool:
+        return bool(self.db.execute('SELECT 1 FROM google_list WHERE playlist=? AND "on"=1 AND gone=0', (playlist,)).fetchone())
+
+    def listened(self, track: str) -> dict:
+        """Сколько раз песню слушали и когда впервые. Случайные включения на несколько секунд не считаются."""
+        r = self.db.execute("SELECT COUNT(*) AS plays, MIN(at) AS first FROM play WHERE track=? AND heard>=30", (track,)).fetchone()
+        return {"plays": r["plays"], "first": r["first"]}
 
     def drop_playlist(self, playlist: int) -> None:
         with self.db as db:

@@ -67,6 +67,10 @@ class Cloud:
             self.names[rid], self.lists[rid] = json["snippet"]["title"], []
             assert json["status"]["privacyStatus"] == "private"
             return Answer(data={"id": rid})
+        if what == "playlists" and method == "PUT":
+            self.names[json["id"]] = json["snippet"]["title"]
+            assert "description" in json["snippet"]
+            return Answer(data={"id": json["id"]})
         if what == "playlists":
             return Answer(data={"items": [{"id": r, "snippet": {"title": n}, "contentDetails": {"itemCount": len(self.lists[r])}} for r, n in self.names.items()]})
         if method == "POST":
@@ -305,3 +309,16 @@ def test_http(env):
     assert 'data-lang="en"' in http.get("/").text
     r = http.patch("/api/settings", json={"bands": [1] * 9, "width": 201}, headers=HEAD).json
     assert r["ignored"] == ["bands", "width"]
+
+
+def test_rename_goes_both_ways(env):
+    store, cloud, g = env
+    cloud.put("P1", "Старое", ["a"])
+    g.sync()
+    playlist = store.playlists()[0]["id"]
+    store.rename_playlist(playlist, "Моё")
+    g.sync()
+    assert cloud.names["P1"] == "Моё" and store.playlists()[0]["name"] == "Моё"
+    cloud.names["P1"] = "Из YouTube"
+    g.sync()
+    assert cloud.names["P1"] == "Из YouTube" and store.playlists()[0]["name"] == "Из YouTube"

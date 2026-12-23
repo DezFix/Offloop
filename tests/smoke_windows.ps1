@@ -20,6 +20,17 @@ if (-not $engine) { throw "Окно открылось без WebView2" }
 Write-Output "Готово: версия $($state.version), окно открыто, песня подобрана"
 if (-not (Invoke-RestMethod "$url/api/update").on) { throw "Обновление выключено в установленной программе" }
 if (-not (Invoke-RestMethod "$url/api/window").own) { throw "Своя шапка не получилась" }
+# крестик прячет окно в трей, повторный запуск возвращает его
+function Hidden { $p.Refresh(); if ($p.HasExited) { throw "Offloop закрылся вместо трея" }; $p.MainWindowHandle -eq 0 }
+Start-Sleep 3
+Invoke-RestMethod "$url/api/window/close" -Method Post -Headers @{"X-Offloop" = "1"} | Out-Null
+foreach ($i in 1..10) { if (Hidden) { break }; Start-Sleep 1 }
+if (-not (Hidden)) { throw "Окно не спряталось в трей" }
+$second = Start-Process "$app\Offloop.exe" -PassThru
+if (-not $second.WaitForExit(20000)) { throw "Открылся второй Offloop" }
+foreach ($i in 1..10) { if (-not (Hidden)) { break }; Start-Sleep 1 }
+if (Hidden) { throw "Окно не вернулось из трея" }
+Write-Output "Готово: окно прячется в трей и возвращается"
 Stop-Process -Id $p.Id -Force
 Start-Sleep 2
 # так же ставит обновление само приложение: тихо и с повторным запуском
@@ -28,5 +39,8 @@ $s = Start-Process $Setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NO
 if (-not $s.WaitForExit(120000)) { throw "Обновление не закончилось за две минуты" }
 foreach ($i in 1..30) { $again = Get-Process Offloop -ErrorAction SilentlyContinue; if ($again) { break }; Start-Sleep 1 }
 if (-not $again) { throw "После обновления Offloop не открылся" }
+$link = Get-ChildItem ([Environment]::GetFolderPath("Desktop")) -Filter Offloop.lnk
+$icon = (New-Object -ComObject WScript.Shell).CreateShortcut($link.FullName).IconLocation.Split(",")[0]
+if ($icon -notlike "*logo-*.ico" -or -not (Test-Path $icon)) { throw "У ярлыка нет своей картинки: '$icon'" }
 Write-Output "Готово: после обновления открылся снова"
 $again | Stop-Process -Force

@@ -11,10 +11,12 @@ import sys
 import time
 from ctypes import wintypes
 
+from .tray import Tray, script
+
 log = logging.getLogger("offloop")
 WM_NCCALCSIZE, WM_NCLBUTTONDOWN, HTTOP = 0x83, 0xA1, 12
 GWLP_WNDPROC, FRAME_CHANGED = -4, 0x37  # не двигать, не менять размер и порядок, пересчитать рамку
-ACTIONS = ("min", "max", "close", "top")
+ACTIONS = ("min", "max", "close", "top", "show")
 
 
 def zoom_for(width: float, height: float) -> float:
@@ -29,23 +31,40 @@ class Desktop:
     def __init__(self) -> None:
         self.form, self.own, self.keep = None, False, None
         self.normal, self.was, self.until = None, "Normal", 0.0
+        self.tray, self.leaving = None, False
+        self.where = lambda: "close"  # что прячет окно в трей: "close" крестик, "min" кнопка «Свернуть», "off" ничего
 
     def state(self) -> dict:
         return {"own": self.own, "max": bool(self.form) and str(self.form.WindowState) == "Maximized"}
 
+    def tell(self, data: dict) -> None:
+        """Страница сообщает, что играет: обновить значок и меню в трее."""
+        if self.tray:
+            self._later(lambda: self.tray.update(data))
+
+    def _later(self, work) -> None:
+        from System import Action
+
+        self.form.BeginInvoke(Action(work))
+
     def act(self, what: str) -> None:
         if not self.form:
             return
-        from System import Action
-
-        self.form.BeginInvoke(Action(lambda: self._act(what)))
+        self._later(lambda: self._act(what))
 
     def _act(self, what: str) -> None:
         from System.Windows.Forms import FormWindowState as State
 
         form = self.form
+        if what == "min" and self.where() == "min" and self._hide():
+            return
         if what == "min":
             form.WindowState = State.Minimized
+        elif what == "show":
+            self.show()
+        elif what == "quit":
+            self.leaving = True
+            form.Close()
         elif what == "max":
             form.WindowState = State.Normal if form.WindowState == State.Maximized else State.Maximized
         elif what == "close":
@@ -54,6 +73,35 @@ class Desktop:
             user = ctypes.windll.user32
             user.ReleaseCapture()
             user.PostMessageW(wintypes.HWND(form.Handle.ToInt64()), WM_NCLBUTTONDOWN, HTTOP, 0)
+
+    # ---------- трей
+    def _hide(self) -> bool:
+        if not self.tray or not self.tray.icon:  # без значка спрятанное окно было бы не вернуть
+            return False
+        self.form.Hide()
+        self.tray.hint()
+        return True
+
+    def show(self) -> None:
+        from System.Windows.Forms import FormWindowState as State
+
+        self.form.Show()
+        if self.form.WindowState == State.Minimized:
+            ctypes.windll.user32.ShowWindow(wintypes.HWND(self.form.Handle.ToInt64()), 9)  # вернуть прежний размер
+        self.form.Activate()
+
+    def _closing(self, _, args) -> None:
+        # при выключении Windows и установке обновления причина другая: тогда закрываемся по-настоящему
+        if not self.leaving and str(args.CloseReason) == "UserClosing" and self.where() == "close" and self._hide():
+            args.Cancel = True
+
+    def _command(self, name: str) -> None:
+        self.form.webview.CoreWebView2.ExecuteScriptAsync(script(name))
+
+    def _with_tray(self) -> None:
+        self.tray = Tray(self.form, self.show, lambda: self._act("quit"), self._command)
+        self.form.FormClosing += self._closing
+        self.form.FormClosed += lambda *_: self.tray.close()
 
     # ---------- подготовка окна
     @staticmethod
@@ -77,6 +125,7 @@ class Desktop:
         self.fit()
         self._take_header(form.Handle.ToInt64())
         self.own = True
+        self._with_tray()
 
     def _resized(self) -> None:
         """WinForms при возврате размера прибавляет высоту заголовка, которого у нас нет. Возвращаем как было."""
@@ -128,7 +177,7 @@ class Desktop:
         user.SetWindowPos(handle, None, 0, 0, 0, 0, FRAME_CHANGED)
 
 
-def run(webview, url: str, desktop: Desktop) -> None:
+def run(webview, url: str, desktop: Desktop, single=None) -> None:
     """Открыть окно и ждать, пока его закроют."""
     ours = sys.platform == "win32"
     if ours:
@@ -148,4 +197,6 @@ def run(webview, url: str, desktop: Desktop) -> None:
 
     if ours:
         window.events.before_show += prepare
+        if single:
+            single.listen(lambda: desktop.act("show"))
     webview.start()

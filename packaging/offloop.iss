@@ -24,6 +24,8 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 CloseApplications=yes
+; после установки Проводник перечитывает картинки ярлыков, иначе показывает старые
+ChangesAssociations=yes
 
 [Languages]
 Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
@@ -38,10 +40,12 @@ Type: filesandordirs; Name: "{app}\_internal"
 [Files]
 Source: "..\dist\Offloop\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"
+; Windows помнит картинку по имени файла: сменится логотип, смени и имя
+Source: "offloop.ico"; DestDir: "{app}"; DestName: "logo-2.ico"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\Offloop"; Filename: "{app}\Offloop.exe"
-Name: "{autodesktop}\Offloop"; Filename: "{app}\Offloop.exe"; Tasks: desktopicon
+Name: "{group}\Offloop"; Filename: "{app}\Offloop.exe"; IconFilename: "{app}\logo-2.ico"
+Name: "{autodesktop}\Offloop"; Filename: "{app}\Offloop.exe"; IconFilename: "{app}\logo-2.ico"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\Offloop.exe"; Description: "{cm:LaunchProgram,Offloop}"; Flags: nowait postinstall skipifsilent

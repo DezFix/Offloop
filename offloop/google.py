@@ -361,8 +361,14 @@ class Google:
                 link = store.google_list(rid)
                 self.rev += 1
             elif link["playlist"] in local and local[link["playlist"]]["name"] != title[:80]:
-                store.rename_playlist(link["playlist"], title[:80])
-                self.rev += 1
+                if rid in links and links[rid]["title"] == title:  # в YouTube название прежнее: переименовали здесь
+                    title = local[link["playlist"]]["name"]
+                    # без описания YouTube стёр бы его
+                    self.call("PUT", "playlists", {"id": rid, "snippet": {"title": title, "description": p["snippet"].get("description", "")}}, part="snippet")
+                    store.set_google_list(rid, title=title)
+                else:
+                    store.rename_playlist(link["playlist"], title[:80])
+                    self.rev += 1
             self._one(rid, link["playlist"], title, self._items(rid) if items is None else items, force)
 
         known = {x["playlist"] for x in store.google_lists()}

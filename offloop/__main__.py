@@ -11,6 +11,7 @@ import webbrowser
 from pathlib import Path
 
 from .server import open_server
+from .tray import Single
 from .update import Updater, installed_kind
 from .window import Desktop, run
 
@@ -33,6 +34,12 @@ def main() -> None:
     options = args.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
+    single = None
+    if sys.platform == "win32" and not options.browser and not options.no_open:
+        single = Single(data_dir())
+        if not single.first:
+            return single.call()
+
     desktop, updater = Desktop(), Updater(data_dir(), installed_kind())
     server, url = open_server(data_dir(), options.port, updater, desktop)
     print("Offloop:", url, flush=True)
@@ -45,7 +52,7 @@ def main() -> None:
             print("Своё окно не установлено (pip install offloop[desktop]), открываю браузер")
     if window:
         threading.Thread(target=server.run, daemon=True).start()
-        run(window, url, desktop)
+        run(window, url, desktop, single)
         if updater.finish():
             os._exit(0)  # сразу освобождаем файлы для установщика
         return

@@ -15,6 +15,9 @@ Streaming services tend to play the same songs in circles. Offloop does the oppo
 - **Surprise me**: one button plays a song you haven't heard. The next song stays hidden until you peek.
 - **Holiday surprises**: a separate card for New Year, Valentine's Day and Halloween. Holiday songs don't affect your taste.
 - **Learns your taste** on your device, with occasional experiments in other genres. You choose how often. A listener card shows what it thinks of you.
+- **Mixes for the moment**: study, road, workout, sleep and more. Songs are picked to your taste, and a good mix can be saved as a playlist.
+- **Playlists and song cards**: album, similar songs and your play count without starting the song. A playlist suggests what would fit in it.
+- **Windows tray**: hide the window, keep the music, with pause and next right by the clock.
 - **No repeats**: played songs don't come back unless you play them yourself or change the setting.
 - **Song card**: album, year, genre, artist, similar artists and synced lyrics.
 - **10-band equalizer** right next to the volume, with presets, low and high cut filters, stereo width, the same loudness for every song, crossfade and a sleep timer.

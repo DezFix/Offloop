@@ -71,8 +71,21 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radiu
 .lk button{font-size:13px;color:var(--mute);padding:8px 0 2px;text-decoration:underline;text-underline-offset:3px} .lk button:hover{color:var(--text)}
 .find{display:flex;align-items:center;gap:10px;height:46px;border-radius:8px;background:var(--card);padding:0 14px;margin-top:16px;color:var(--mute)}
 .find input{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--text)} .find:focus-within{outline:2px solid var(--hot)}
-.gen{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
-.gen button{height:84px;border-radius:8px;padding:12px;font-weight:600;font-size:16px;display:flex;align-items:flex-start;color:#fff}
+.clr{margin-right:-12px} .find input:placeholder-shown~.clr{display:none}
+.gen{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.gen button{display:flex;align-items:center;gap:10px;min-width:0;height:48px;border-radius:8px;padding:0 12px;background:var(--card);font-weight:500} .gen button:hover{background:var(--hover)}
+.ring{width:22px;height:22px;flex:none;fill:none;stroke-width:2.2;stroke-linecap:round;transition:transform .5s cubic-bezier(.2,.8,.2,1)} .gen button:hover .ring{transform:rotate(60deg)}
+/* темы: рисунок из дуг справа внизу, название сверху */
+.topics{display:grid;grid-template-columns:repeat(auto-fill,minmax(clamp(150px,13vw,240px),1fr));gap:12px} .topics button{position:relative;aspect-ratio:1.3;border-radius:12px;overflow:hidden;background:var(--card)} .topics button:hover{background:var(--hover)}
+.topics b{position:absolute;left:14px;right:10px;top:11px;font-size:16px;font-weight:600;line-height:1.2} .topics .sw1{position:absolute;right:-10%;bottom:-25%;width:74%;height:auto}
+.sw1{fill:none;stroke-width:3.2;stroke-linecap:round;transition:transform .6s cubic-bezier(.2,.8,.2,1)} button:hover>.sw1,.cv:hover .sw1{transform:rotate(-16deg)}
+.swirl{display:grid;place-items:center;aspect-ratio:1;border-radius:8px;background:var(--card);overflow:hidden} .swirl .sw1{width:84%;display:block} .cv .swirl{margin-bottom:8px} .hero .swirl{width:132px;flex:none}
+.mos{display:grid;grid-template-columns:1fr 1fr;aspect-ratio:1;border-radius:6px;overflow:hidden} .mos img,.cv .mos img{border-radius:0;margin:0} .cv .mos{margin-bottom:8px} .cv:hover .mos img{transform:none}
+.pc .shelf.six{grid-template-columns:repeat(6,minmax(0,1fr))} .six{align-items:start} .six .el.m{white-space:normal}
+.top2{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px} .tabs2{margin:16px 0} .hd2{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 12px} .hd2 .m{font-weight:400;letter-spacing:0}
+.two2{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px} .bigc{display:flex;align-items:center;gap:8px;padding:10px 14px 10px 10px;border-radius:12px;background:var(--card)} .bigc:hover{background:var(--hover)}
+.bigc .np{display:flex;align-items:center;gap:14px;flex:1;min-width:0} .bigc .np>img,.bigc .np>.mos,.bigc .np>.noart{width:68px;flex:none} .bigc .mos img{width:100%} .bigc .np>span:last-child{min-width:0} .bigc b{font-size:17px;font-weight:600}
+.go{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;flex:none;background:var(--text);color:var(--bg)} .go .i{width:20px;height:20px} .go:hover{filter:brightness(.9)}
 .hero{display:flex;gap:20px;align-items:flex-end;margin-bottom:18px} .hero img{width:132px;flex:none} .hero div{min-width:0}
 .set{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:14px 0;border-bottom:1px solid var(--line)}
 .sw{width:50px;height:30px;border-radius:15px;background:var(--edge);padding:3px;flex:none}
@@ -90,12 +103,29 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radiu
 .noright .body{grid-template-columns:190px minmax(0,1fr)} .noright .right{display:none}
 .empty{padding:12px 0;color:var(--mute)}
 
+/* плейлист: шапка в цвете обложек, всегда тёмная */
+.plh{--text:#f2f4fb;--mute:#ced3e6;--edge:#9aa1bd;color:var(--text);position:relative;isolation:isolate;overflow:hidden;display:flex;gap:22px;align-items:flex-end;flex-wrap:wrap;padding:24px;border-radius:14px;background:#232840}
+.glow{position:absolute;inset:-50px;z-index:-1;background-size:cover;background-position:center;filter:blur(38px) saturate(1.3)} .glow::after{content:"";position:absolute;inset:0;background:rgb(13 16 26/.62)}
+.plh>.mos,.plh>img,.plh>.noart{width:clamp(132px,13vw,200px);margin:0;border-radius:10px;flex:none} .plh>div{flex:1 1 260px;min-width:0} .plh h1{display:flex;align-items:center;gap:4px;overflow-wrap:anywhere} .plh p{margin:2px 0 14px} .plh .chip:hover{border-color:var(--text)}
+.chip.ico{display:inline-flex;align-items:center;gap:8px} .chip.ico .i{width:18px;height:18px} .chip[disabled]{opacity:.45;cursor:default}
+.bar2{display:flex;gap:10px;margin:16px 0 8px} .bar2 .find{flex:1;min-width:0;margin:0;height:44px} .bar2 .chip{display:flex;align-items:center;gap:6px;flex:none} .bar2 .chip .i{width:16px;height:16px} .plh .chip.tall,.bar2 .chip.tall{height:44px;border-radius:22px}
+.alb{width:24%;flex:none;padding:0 8px} .dur{width:44px;flex:none;text-align:right;font-variant-numeric:tabular-nums} .hd2 button{padding:8px} .hd2 button:hover{color:var(--text)}
+[data-t=res] .ask{margin:0 0 18px}
+/* карточка песни */
+dialog.song{width:min(430px,calc(100% - 32px));max-height:86dvh;scrollbar-color:var(--line) transparent}
+.song .shut{position:absolute;right:10px;top:10px} .song .top{display:flex;gap:16px;align-items:center;padding-right:34px;margin-bottom:16px} .song .top img{width:112px;border-radius:10px;flex:none} .song .top>div{min-width:0} .song .top h2{font-size:21px;margin:0 0 2px;overflow-wrap:anywhere} .song .top p{margin-top:4px}
+.who1{color:var(--hotT)} .who1:hover{text-decoration:underline} .song>.btn{width:100%;justify-content:center}
+.qks{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:8px 0 16px} .qk{display:flex;flex-direction:column;align-items:center;gap:5px;padding:10px 4px;border-radius:10px;background:var(--card);font-size:12px;text-align:center} .qk:hover{background:var(--hover)} .qk.on{color:var(--hotT)}
+.song dl{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:0 0 16px;padding:14px 0;border-block:1px solid var(--line)} .song dl div{display:block;padding:0;border:0} .song dt{font-size:12px;color:var(--mute)} .song dd{margin:0;text-align:left} .song .chips{margin-top:8px} .song h2.hd2{margin:20px 0 4px}
+.ln{display:flex;align-items:center;gap:14px;width:100%;height:48px} .ln .i{color:var(--mute)}
+
 /* Телефон */
+@media (max-width:760px){dialog.song{width:100%;max-width:100%;margin:auto 0 0;border-radius:18px 18px 0 0;padding:20px 18px calc(18px + env(safe-area-inset-bottom))} .song>.np{padding-bottom:12px;margin-bottom:6px;border-bottom:1px solid var(--line)} .song>.np>span{flex:1} .plh{padding:16px;gap:14px} .plh>div{flex-basis:100%}}
 .phone .scroll{padding:12px 16px 24px;scrollbar-width:none}
 .phone h1{font-size:25px} .phone .tiles{grid-template-columns:1fr 1fr} .phone .tile{font-size:13px} .phone .tile img{width:48px}
 .phone .shelf{display:flex;overflow-x:auto;gap:12px;margin:0 -16px;padding:0 16px;scrollbar-width:none} .phone .shelf .cv{width:128px;flex:none}
 .phone .wow{padding:14px;gap:14px} .phone .wow .q{width:92px} .phone .wow h2{font-size:19px}
-.phone .hero{gap:14px} .phone .hero img{width:104px}
+.phone .hero{gap:14px} .phone .hero img,.phone .hero .swirl{width:104px} .phone .topics,.phone .gen{grid-template-columns:repeat(2,minmax(0,1fr))} .phone .two2{grid-template-columns:minmax(0,1fr)} .phone .tabs2{flex-wrap:nowrap;overflow-x:auto;margin:14px -16px;padding:0 16px;scrollbar-width:none} .phone .tabs2 .chip{flex:none}
 .mini{margin:0 8px;border-radius:10px;background:var(--mini);display:flex;align-items:center;padding:7px;flex:none;position:relative;overflow:hidden}
 .mini .np{flex:1} .mini .np img{width:42px;border-radius:5px} .mini i{position:absolute;left:0;bottom:0;height:2px;background:var(--hot)}
 .mini .play{background:none;color:var(--text)}

@@ -37,6 +37,21 @@ GENRES = {
     "classical": ("Classical",),
     "world": ("Latin", "African", "Reggae & caribbean", "Arabic", "Bollywood & Indian"),
 }
+# темы для миксов: порядок такой же, как на странице, пока человек не выбрал свои
+THEMES = {
+    "study": ("Focus",), "road": ("Commute",), "sport": ("Workout",), "sleep": ("Sleep",), "party": ("Party",), "rest": ("Chill",),
+    "love": ("Romance",), "sad": ("Sad",), "good": ("Feel good",), "energy": ("Energize",), "game": ("Gaming",),
+}
+# жанры в поиске подробнее, чем у алгоритма: (разделы YouTube Music, наш жанр)
+STYLES = {
+    "pop": (("Pop",), "pop"), "rock": (("Rock",), "rock"), "indie": (("Indie & alternative",), "rock"), "metal": (("Metal",), "rock"),
+    "hiphop": (("Hip-hop",), "hiphop"), "soul": (("R&B & soul",), "soul"), "electronic": (("Dance & electronic",), "electronic"),
+    "kpop": (("K-Pop",), "pop"), "jazz": (("Jazz",), "jazz"), "blues": (("Blues",), "jazz"), "classical": (("Classical",), "classical"),
+    "ambient": (("Focus", "Sleep"), "ambient"), "folk": (("Folk & acoustic",), "folk"), "country": (("Country & Americana",), "folk"),
+    "reggae": (("Reggae & caribbean",), "world"), "latin": (("Latin",), "world"), "african": (("African",), "world"),
+    "arabic": (("Arabic",), "world"), "bollywood": (("Bollywood & Indian",), "world"),
+    "screen": (("Soundtracks & musicals",), None), "decades": (("Decades",), None),
+}
 # местные разделы вроде «Ukrainian rock»
 LOCAL = {"pop": "pop", "rock": "rock", "hip-hop": "hiphop"}
 # праздники: что искать и какие названия плейлистов подходят
@@ -184,14 +199,22 @@ class YouTube:
                         found.setdefault(t["id"], (t, rank))
         return found
 
-    def lists(self, group: tuple[str, ...], local: str | None = None) -> list[dict]:
-        """Готовые плейлисты из разделов YouTube Music."""
+    def sections(self) -> dict[str, str]:
         if not self._sections:
             answer = self._ask(lambda api: api.get_mood_categories())
             self._sections = {i["title"]: i["params"] for part in answer.values() for i in part}
+        return self._sections
+
+    def local_styles(self) -> dict[str, str]:
+        """Разделы страны слушателя и наш жанр: {"Ukrainian rock": "rock"}."""
         known = {n for names in GENRES.values() for n in names}
+        return {n: LOCAL[n.lower().split()[-1]] for n in self.sections() if n not in known and n.lower().split()[-1] in LOCAL}
+
+    def lists(self, group: tuple[str, ...], local: str | None = None) -> list[dict]:
+        """Готовые плейлисты из разделов YouTube Music."""
+        self.sections()
         names = [n for n in group if n in self._sections]
-        names += [n for n in self._sections if local and n not in known and LOCAL.get(n.lower().split()[-1]) == local]
+        names += [n for n, genre in self.local_styles().items() if genre == local]
         found: list[list[dict]] = []
         for name in names:
             if name not in self._lists:
@@ -213,6 +236,27 @@ class YouTube:
         """Песни из двух случайных плейлистов жанра."""
         lists = self.genre_lists(genre)
         return [t for p in rng.sample(lists, min(2, len(lists))) for t in self.playlist(p["id"], genre)]
+
+    def themed(self, theme: str, rng=random) -> list[dict]:
+        """Песни на тему из нескольких плейлистов. Первые в разделе самые подходящие, остальные дают разнообразие."""
+        festive = [fits for _, fits in HOLIDAY.values()]
+        lists = [p for p in self.lists(THEMES[theme])
+                 if not UNFIT.search(p["title"]) and (theme == "love" or not any(f.search(p["title"]) for f in festive))]
+        first, rest = lists[:12], lists[12:]
+        chosen = rng.sample(first, min(4, len(first))) + rng.sample(rest, min(3, len(rest)))
+
+        def one(p):
+            try:
+                return self.playlist(p["id"])
+            except Offline as e:
+                return e
+
+        with ThreadPoolExecutor(4) as pool:
+            parts = list(pool.map(one, chosen))
+        good = [p for p in parts if not isinstance(p, Offline)]
+        if parts and not good:
+            raise parts[0]
+        return list({t["id"]: t for part in good for t in part}.values())
 
     def holiday(self, name: str, lang: str = "ru") -> dict[str, tuple[dict, int]]:
         """Песни праздника и в скольких подборках каждая встретилась. По-русски ищем и русские, и зарубежные."""

@@ -6,7 +6,6 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "
 const fmt = s => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
 
 const KOFI = "https://ko-fi.com/dezfix";
-const GCOL = ["#7b4bb7", "#8a6414", "#b84a33", "#b03a62", "#9a4a1f", "#3565a8", "#4d7a2a", "#26736b", "#5a5470", "#a3455a"];
 
 // ---------- связь с сервером
 class ApiError extends Error { constructor(name, text) { super(text); this.name = name; } }
@@ -34,7 +33,7 @@ function tellPhone(now) {
 }
 // Кнопка «Назад» на телефоне. false: возвращаться некуда, приложение сворачивается
 function goBack() {
-  if ($("#scan").open) scanOff(); else if (dlg().open) dlg().close(); else if (view.step >= 0) ACT.hi(view.step - 1); else if (view.eq) view.eq = false; else if (view.full) view.full = false; else if (view.sec) view.sec = ""; else if (view.v === "artist") ACT.back(); else if (view.v === "find" && view.list) { ACT.genre(view.genre); return render(), true; } else if (view.genre) view.genre = "";
+  if ($("#scan").open) scanOff(); else if (dlg().open) dlg().close(); else if (view.step >= 0) ACT.hi(view.step - 1); else if (view.eq) view.eq = false; else if (view.full) view.full = false; else if (view.sec) view.sec = ""; else if (view.v === "artist") ACT.back(); else if (view.v === "mix") view.v = view.mixFrom; else if (view.v === "find" && view.list) { ACT.genre(view.genre); return render(), true; } else if (view.genre) view.genre = "";
   else if (view.v === "pl") view.v = "lib"; else if (view.v !== "home") view.v = "home"; else return false;
   render(); return true;
 }
@@ -46,7 +45,16 @@ async function askWindow() { win = await api("GET", "window").catch(() => win); 
 function headView() {
   const e = $("#bar"); if (!desk || !S) return;
   e.hidden = !win.own; document.documentElement.classList.toggle("desk", win.own);
+  tellTray();
   if (win.own) fill(e, `<i class="edge"></i>${LOGO}<span class="el">${esc(document.title)}</span>${b("win", "min", "", ic("wmin"), L("Свернуть"))}${b("win", "max", "", ic(win.max ? "wback" : "wmax"), win.max ? L("Вернуть размер") : L("Развернуть"))}${b("win", "close", "x", ic("wclose"), L("Закрыть"))}`);
+}
+let trayTold = "";
+function tellTray() {
+  if (!win.own) return;
+  const t = cur?.track, say = JSON.stringify({song: t ? `${t.title} · ${t.artist}` : "", hint: L("Offloop остался в трее, возле часов. Закрыть совсем: правая кнопка, «Выйти»."), menu: [
+    ["toggle", playing ? L("Пауза") : L("Играть")], ["next", L("Следующая")], ["prev", L("Предыдущая")], ["like", t && has(S.liked, t.id) ? L("Убрать из любимого") : L("В любимое")], ["wow", L("Удиви меня")],
+    ["-", ""], ["show", L("Открыть Offloop")], ["quit", L("Выйти")]]});
+  if (say !== trayTold) { trayTold = say; api("PUT", "tray", JSON.parse(say)).catch(() => { trayTold = ""; }); }
 }
 if (desk) {
   addEventListener("resize", () => { clearTimeout(winTimer); winTimer = setTimeout(askWindow, 120); });
@@ -67,7 +75,7 @@ async function installUpdate() {
   const r = await api("POST", "update/install").catch(sayError);
   if (phone && r) { toast(r.path ? L("Обновляю. Offloop закроется, потом открой его снова") : L("Обновление не поставилось")); if (r.path) phone.install(r.path); }
 }
-const upText = () => U.stage === "loading" ? `${L("Скачиваю…")} ${U.progress} %` : U.stage === "ready" && !phone ? L("Установится само, когда закроешь Offloop.") : `${L("Размер:")} ${Math.round(U.size / 1048576)} ${L("МБ")}`;
+const upText = () => U.stage === "loading" ? `${L("Скачиваю…")} ${U.progress} %` : U.stage === "ready" && !phone ? L("Установится само, когда выйдешь из Offloop.") : `${L("Размер:")} ${Math.round(U.size / 1048576)} ${L("МБ")}`;
 const upB = () => b("upgo", "", "btn", L("Обновить"), "", U.stage === "loading");
 const upCard = () => !U.version || upLater === U.version || (U.stage === "loading" && !upNow) ? "" : `<div class="ask"><div><b>${L("Вышла новая версия:")} ${esc(U.version)}</b><p class="m s">${upText()}</p></div><div class="chips">${upB()}${b("uplater", "", "chip tall", L("Позже"))}</div></div>`;
 
@@ -75,7 +83,7 @@ const upCard = () => !U.version || upLater === U.version || (U.stage === "loadin
 let S = null, cfg = {}, cur = null, nxt = null, picking = null, pickError = null, peek = false, ctx = null;
 let fest = null; // праздник, песни которого играют подряд
 let playing = false, left = 0, sleep = "0", rec = null, fresh = [], past = [], fails = 0;
-const view = {v: "home", tab: "pl", p: null, sec: "", q: "", genre: "", list: null, full: false, card: "", artist: null, from: "home", more: false, eq: false, step: -1};
+const view = {v: "home", tab: "all", p: null, mixFrom: "find", plq: "", sort: "own", to: null, sec: "", q: "", genre: "", list: null, full: false, card: "", artist: null, from: "home", more: false, eq: false, step: -1};
 const found = {tracks: null, lists: [], error: "", busy: false};
 const T = new Map(); // все песни, которые показаны на экране
 const know = l => { l.forEach(t => T.set(t.id, t)); return l; };
@@ -147,7 +155,7 @@ function wire() {
     const w = cfg.eqon ? cfg.width / 100 : 1;
     graph.same.forEach(x => x.gain.value = (1 + w) / 2); graph.other.forEach(x => x.gain.value = (1 - w) / 2);
     graph.comp.threshold.value = cfg.level ? -26 : 0; graph.comp.ratio.value = cfg.level ? 4 : 1;
-    if (graph.c.state === "suspended" && playing) graph.c.resume();
+    if (playing) graph.c.resume();
   }
 }
 const soundChanged = () => { if (graph) wire(); };
@@ -244,8 +252,12 @@ async function broken(why) {
 }
 
 // ---------- очередь
-const list = id => S.playlists.find(p => p.id === +id);
+// списки, которых нет среди плейлистов: миксы, а также любимое и история, когда их включают целиком
+const made = {};
+const list = id => made[id] || S.playlists.find(p => p.id === +id);
+let soon = []; // песни, которые попросили включить следующими
 function queued() {
+  if (soon.length) return {t: soon[0], soon: true};
   const p = ctx && list(ctx.p); if (!p) return null;
   const all = p.tracks.map((t, n) => ({t, n})).filter(x => !has(S.banned, x.t.id));
   return all.find(x => x.n > ctx.n) || (cfg.after === "loop" ? all[0] : null) || null;
@@ -279,6 +291,7 @@ async function start(t, {by = [], jump = false, c = null, fadeIn = 0, back = fal
 }
 async function forward(auto) {
   const fadeIn = auto ? cfg.fade : 0, q = queued();
+  if (q?.soon) { soon.shift(); return start(q.t, {c: ctx, fadeIn}); } // плейлист потом продолжится с того же места
   if (q) return start(q.t, {c: {p: ctx.p, n: q.n}, fadeIn});
   if (auto && ctx && cfg.after === "stop") { ctx = null; playing = false; render(); return toast(L("Плейлист закончился")); }
   if (!nxt && picking) await picking;
@@ -310,7 +323,7 @@ if (navigator.mediaSession) for (const [k, f] of Object.entries({play: toggle, p
   navigator.mediaSession.setActionHandler(k, d => { f(d); render(); });
 
 // ---------- кирпичики интерфейса
-const I = {tree: '<path d="M12 3l4.500 5.500h-2.500l4 5h-3l3.500 4.500h-13L9 13.500H6l4-5H7.500zM12 18v3"/>', wmin: '<path d="M5 12h14"/>', wmax: '<path d="M6 6h12v12H6z"/>', wback: '<path d="M5 9h10v10H5zM9 9V5h10v10h-4"/>', wclose: '<path d="M6 6l12 12M18 6 6 18"/>', scan: '<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M9 9h6v6H9z"/>', cup: '<path d="M4 9h12v6a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4zM16 10.500h1.500a2.500 2.500 0 0 1 0 5H16M8 3v2.500M12 3v2.500"/>', love: '<path d="M12 20S4 15 4 9.200A4.200 4.200 0 0 1 12 7a4.200 4.200 0 0 1 8 2.200C20 15 12 20 12 20z"/>', pumpkin: '<path d="M12 7C8 4.500 3.500 8 3.500 13S8 21 12 19.500C16 21 20.500 18 20.500 13S16 4.500 12 7zM12 7c0-2 .8-3.200 2.500-4"/><path d="M7.500 11.500l2.500 1.500M16.500 11.500L14 13M8 16l2 .8 2-.8 2 .8 2-.8"/>', eq: '<path d="M6 4v8M6 17v3M12 4v2M12 11v9M18 4v9M18 18v2"/><circle cx="6" cy="14.500" r="2.200"/><circle cx="12" cy="8.500" r="2.200"/><circle cx="18" cy="15.500" r="2.200"/>', home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>', find: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.500 4.500"/>', lib: '<path d="M5 4v16M10 4v16M15 4.500l4 15"/>', set: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>', heart: '<path d="M12 20S4 15 4 9.200A4.200 4.200 0 0 1 12 7a4.200 4.200 0 0 1 8 2.200C20 15 12 20 12 20z"/>', play: '<path d="M8 5l11 7-11 7z"/>', pause: '<path d="M8 6v12M16 6v12" stroke-width="4"/>', next: '<path d="M6 6l9 6-9 6zM18 6v12"/>', prev: '<path d="M18 6l-9 6 9 6zM6 6v12"/>', no: '<circle cx="12" cy="12" r="8"/><path d="M6.500 6.500l11 11"/>', down: '<path d="M6 9l6 6 6-6"/>', plus: '<path d="M12 5v14M5 12h14"/>', look: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>', kbd: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/>', box: '<path d="M4 8h16v12H4zM3 4h18v4H3zM10 12h4"/>', info: '<circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 8h.01"/>', vol: '<path d="M4 10v4h4l5 4V6L8 10zM17 9a4 4 0 0 1 0 6"/>', sync: '<path d="M4 11a8 8 0 0 1 14-4l2 2M20 4v5h-5M20 13a8 8 0 0 1-14 4l-2-2M4 20v-5h5"/>', dice: '<rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M8.500 8.500h.01M15.500 8.500h.01M12 12h.01M8.500 15.500h.01M15.500 15.500h.01" stroke-width="2.800"/>'};
+const I = {dots: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>', ok: '<path d="M5 12.500l4.500 4.500L19 7.500"/>', mix: '<path d="M4 7h3.500l9 10H20M4 17h3.500l2.500-2.800M14 9.600L16.500 7H20M17.500 4.500L20 7l-2.500 2.500M17.500 14.500L20 17l-2.500 2.500"/>', pen: '<path d="M5 19l1-4L16.500 4.500l3 3L9 18z"/>', after: '<path d="M4 6h10M4 11h10M4 16h6M15 13.500v6l5-3z"/>', man: '<circle cx="12" cy="8" r="3.500"/><path d="M5.500 20c.6-4 3-6 6.500-6s5.900 2 6.500 6"/>', bin: '<path d="M5 7h14M10 7V4.500h4V7M7 7l1 12.500h8L17 7"/>', tree: '<path d="M12 3l4.500 5.500h-2.500l4 5h-3l3.500 4.500h-13L9 13.500H6l4-5H7.500zM12 18v3"/>', wmin: '<path d="M5 12h14"/>', wmax: '<path d="M6 6h12v12H6z"/>', wback: '<path d="M5 9h10v10H5zM9 9V5h10v10h-4"/>', wclose: '<path d="M6 6l12 12M18 6 6 18"/>', scan: '<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M9 9h6v6H9z"/>', cup: '<path d="M4 9h12v6a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4zM16 10.500h1.500a2.500 2.500 0 0 1 0 5H16M8 3v2.500M12 3v2.500"/>', love: '<path d="M12 20S4 15 4 9.200A4.200 4.200 0 0 1 12 7a4.200 4.200 0 0 1 8 2.200C20 15 12 20 12 20z"/>', pumpkin: '<path d="M12 7C8 4.500 3.500 8 3.500 13S8 21 12 19.500C16 21 20.500 18 20.500 13S16 4.500 12 7zM12 7c0-2 .8-3.200 2.500-4"/><path d="M7.500 11.500l2.500 1.500M16.500 11.500L14 13M8 16l2 .8 2-.8 2 .8 2-.8"/>', eq: '<path d="M6 4v8M6 17v3M12 4v2M12 11v9M18 4v9M18 18v2"/><circle cx="6" cy="14.500" r="2.200"/><circle cx="12" cy="8.500" r="2.200"/><circle cx="18" cy="15.500" r="2.200"/>', home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>', find: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.500 4.500"/>', lib: '<path d="M5 4v16M10 4v16M15 4.500l4 15"/>', set: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>', heart: '<path d="M12 20S4 15 4 9.200A4.200 4.200 0 0 1 12 7a4.200 4.200 0 0 1 8 2.200C20 15 12 20 12 20z"/>', play: '<path d="M8 5l11 7-11 7z"/>', pause: '<path d="M8 6v12M16 6v12" stroke-width="4"/>', next: '<path d="M6 6l9 6-9 6zM18 6v12"/>', prev: '<path d="M18 6l-9 6 9 6zM6 6v12"/>', no: '<circle cx="12" cy="12" r="8"/><path d="M6.500 6.500l11 11"/>', down: '<path d="M6 9l6 6 6-6"/>', plus: '<path d="M12 5v14M5 12h14"/>', look: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>', kbd: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/>', box: '<path d="M4 8h16v12H4zM3 4h18v4H3zM10 12h4"/>', info: '<circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 8h.01"/>', vol: '<path d="M4 10v4h4l5 4V6L8 10zM17 9a4 4 0 0 1 0 6"/>', sync: '<path d="M4 11a8 8 0 0 1 14-4l2 2M20 4v5h-5M20 13a8 8 0 0 1-14 4l-2-2M4 20v-5h5"/>', dice: '<rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M8.500 8.500h.01M15.500 8.500h.01M12 12h.01M8.500 15.500h.01M15.500 15.500h.01" stroke-width="2.800"/>'};
 const LOGO = '<img class="mark" src="/web/logo.png" alt="">';
 const ic = (n, c = "") => `<svg class="i ${c}" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
 const b = (act, v, cls, html, label, off) => `<button data-a="${act}" data-v="${esc(v)}" class="${cls}"${label ? ` aria-label="${esc(label)}" title="${esc(label)}"` : ""}${off ? " disabled" : ""}>${html}</button>`;
@@ -345,13 +358,15 @@ const add = t => b("add", t.id, "ib", ic("plus"), L("Добавить в пле�
 const ctl = () => `<div class="ctl">${b("ban", "", "ib", ic("no"), L("Больше не включать"), !cur)}${b("prev", "", "ib", ic("prev", "f"), L("Предыдущая"), !cur)}${playB()}${b("next", "", "ib", ic("next", "f"), L("Следующая"))}${cur ? like(cur.track) : b("", "", "ib", ic("heart"), L("В любимое"), true)}</div>`;
 const bar = () => `<div class="time"><span data-t="cur"></span><input type="range" data-t="seek" min="0" max="${cur?.track.duration || 1}" aria-label="${L("Позиция в песне")}" ${cur ? "" : "disabled"}><span>${fmt(cur?.track.duration || 0)}</span></div>`;
 const beat = '<i class="beat"><i></i><i></i><i></i></i>';
-const row1 = (t, act = "play", v = t.id, sub) => `<li class="tr ${t.id === cur?.track.id ? "on" : ""}">${b(act, v, "", (t.id === cur?.track.id ? `<span class="pic">${img(t)}${beat}</span>` : img(t)) + two(t, sub))}${add(t)}${like(t)}</li>`;
+const dots = t => b("song", t.id, "ib", ic("dots", "f"), L("Ещё"));
+const putB = t => { const on = has(list(view.to).tracks, t.id); return b("put", t.id, "ib " + (on ? "on" : ""), ic(on ? "ok" : "plus"), on ? L("Убрать из плейлиста") : L("Добавить в плейлист")); };
+const row1 = (t, act = "play", v = t.id, sub, more = "") => `<li class="tr ${t.id === cur?.track.id ? "on" : ""}">${b(act, v, "", (t.id === cur?.track.id ? `<span class="pic">${img(t)}${beat}</span>` : img(t)) + two(t, sub))}${more}${view.v === "find" && list(view.to) ? putB(t) : like(t) + dots(t)}</li>`;
 const link = t => t.link?.startsWith("https://music.youtube.com/") ? `<a class="src" href="${esc(t.link)}" target="_blank" rel="noreferrer">${L("Открыть в YouTube Music")}</a>` : "";
 const why = n => n.by.includes("holiday") ? L("Праздничная песня") : n.by.includes("try") ? L("Эксперимент: другой жанр") : n.to ? `${L("Похожа на «")}${n.to}${L("»")}` : n.by.length ? L("Похожая песня") : L("Новая для тебя");
 
 function nextCard() {
   const q = queued();
-  if (q) return `<div class="next"><div class="row">${img(q.t)}${two(q.t)}</div><p class="m s keep">${L("Играет плейлист «")}${esc(list(ctx.p).name)}${L("»")}</p>${b("wow", "", "chip", L("Лучше удиви меня"))}</div>`;
+  if (q) return `<div class="next"><div class="row">${img(q.t)}${two(q.t)}</div><p class="m s keep">${q.soon ? L("Ты попросил её следующей") : L("Играет плейлист «") + esc(list(ctx.p).name) + L("»")}</p>${q.soon ? b("unsoon", "", "chip", L("Убрать")) : b("wow", "", "chip", L("Лучше удиви меня"))}</div>`;
   if (pickError) return `<div class="next"><p>${pickError.name === "empty" ? L("Новых песен не осталось: проверь жанры и срок повтора.") : esc(pickError.message)}</p><div class="lk">${b("repick", "", "", L("Попробовать снова"))}${b("sec", "wow", "", L("Настройки"))}</div></div>`;
   const face = nxt && peek ? img(nxt.track) + two(nxt.track) : `<div class="q ${nxt ? "" : "roll"}">${ic(fest ? FEST[fest][0] : "dice")}</div><span><b class="w6">${nxt?.by.includes("try") ? L("Что-то этакое") : L("Сюрприз")}</b><span class="m s blk">${nxt ? esc(why(nxt)) : L("Подбираю…")}</span></span>`;
   return `<div class="next"><div class="row">${face}</div>${nxt && peek ? `<p class="m s keep">${esc(why(nxt))}</p>` : ""}<div class="lk">${b("peek", "", "", peek ? L("Спрятать") : L("Подсмотреть"), "", !nxt)}${b("other", "", "", L("Взять другую"), "", !nxt)}${fest ? b("nofest", "", "", L("Обычные песни")) : ""}</div></div>`;
@@ -506,13 +521,24 @@ const PAGE = {
       pls: () => S.playlists.length ? `<h2>${L("Твои плейлисты")}</h2><div class="shelf">${S.playlists.map(p => b("pl", p.id, "cv", img(p.tracks[0]) + count(p))).join("")}</div>` : ""};
     return `<h1>${hi}</h1>` + upCard() + (U.version ? "" : support()) + cfg.home.filter(x => x[1]).map(x => part[x[0]]()).join("");
   },
-  find: () => `<h1>${L("Поиск")}</h1><label class="find">${ic("find")}<input data-t="q" placeholder="${L("Песня или артист")}" aria-label="${L("Поиск музыки")}" autocomplete="off" maxlength="200"></label><div data-t="res" aria-live="polite"></div>`,
+  find: () => `<h1>${L("Поиск")}</h1><label class="find">${ic("find")}<input data-t="q" placeholder="${L("Песня или артист")}" aria-label="${L("Поиск музыки")}" autocomplete="off" maxlength="200">${b("clr", "q", "ib clr", ic("wclose"), L("Очистить"))}</label><div data-t="res" aria-live="polite"></div>`,
   lib() {
-    const t = view.tab, body = {
-      pl: () => `${b("newpl", "", "btn", ic("plus") + L("Новый плейлист"))}` + (S.playlists.length ? `<ul style="margin-top:14px">${S.playlists.map(p => `<li class="tr">${b("pl", p.id, "", img(p.tracks[0]) + count(p))}</li>`).join("")}</ul>` : `<p class="empty">${L("Пока пусто. Песню можно добавить в плейлист кнопкой с плюсом.")}</p>`),
-      like: () => S.liked.length ? `<ul>${S.liked.map(t => row1(t)).join("")}</ul>` : `<p class="empty">${L("Нажми на сердце у песни, и она появится здесь.")}</p>`,
-      hist: () => S.history.length ? `<ul>${S.history.slice(0, 100).map(t => row1(t, "play", t.id, [t.artist, ...t.by.map(k => WHY[k]).filter(Boolean)].join(", "))).join("")}</ul>` : `<p class="empty">${L("Здесь появится всё, что уже играло.")}</p>`};
-    return `<h1>${L("Медиатека")}</h1><div class="chips" style="margin:16px 0">${tabB("tab", "pl", t === "pl", L("Плейлисты"))}${tabB("tab", "like", t === "like", L("Любимое"))}${tabB("tab", "hist", t === "hist", L("История"))}</div>${body[t]()}`;
+    const t = view.tab, all = t === "all", part = (k, title, sub, html) => all || t === k ? (all ? `<h2 class="hd2">${title}${sub ? `<span class="m s">${sub}</span>` : ""}</h2>` : "") + html : "";
+    const big = (k, name, tracks, empty) => `<div class="bigc">${b("tab", k, "np", mosaic(tracks) + `<span><b class="el">${name}</b><span class="el m s">${tracks.length ? `${L("Песен:")} ${tracks.length}` : empty}</span></span>`)}${tracks.length ? b("all", k, "go", ic("play", "f"), `${L("Слушать:")} ${name}`) : ""}</div>`;
+    const lists = [...S.playlists].reverse(), tabs = [["all", L("Всё")], ["mix", L("Миксы")], ["pl", L("Плейлисты")], ["who", L("Артисты")], ["like", L("Любимое")], ["hist", L("История")]];
+    return `<div class="top2"><h1>${L("Медиатека")}</h1>${b("newpl", "", "btn", ic("plus") + L("Новый плейлист"))}</div><div class="chips tabs2">${tabs.map(([k, n]) => tabB("tab", k, t === k, n)).join("")}</div>`
+      + (all ? `<div class="two2">${big("like", L("Любимое"), S.liked, L("Нажми на сердце у песни"))}${big("hist", L("История"), uniq(S.history), L("Пока пусто"))}</div>` : "")
+      + part("mix", L("Миксы Offloop"), L("Собраны под твой вкус"), `<div class="shelf ${all ? "six" : ""}">${(all ? shelfs.mixes.slice(0, 6) : shelfs.mixes).map(k => b("mix", k, "cv", `<span class="swirl">${swirl(k)}</span><span><b class="el">${TOPIC[k][0]}</b><span class="el m s">${TOPIC[k][1]}</span></span>`)).join("")}</div>`)
+      + part("pl", L("Твои плейлисты"), "", lists.length ? `<div class="shelf">${lists.map(p => b("pl", p.id, "cv", mosaic(p.tracks) + count(p))).join("")}</div>` : `<p class="empty">${L("Пока пусто. Песню можно добавить в плейлист кнопкой с плюсом.")}</p>`)
+      + (all && !shelfs.artists.length ? "" : part("who", L("Часто слушаешь"), "", shelfs.artists.length ? `<div class="faces">${shelfs.artists.map(a => b("artist", a.id, "face", (a.art ? `<img src="${esc(a.art)}" alt="" loading="lazy">` : `<span class="noart">${ic("lib")}</span>`) + `<span class="el">${esc(a.name)}</span>`)).join("")}</div>` : `<p class="empty">${L("Здесь появятся артисты, которых ты слушаешь чаще всего.")}</p>`))
+      + (t === "like" ? (S.liked.length ? `<ul>${S.liked.map(x => row1(x)).join("")}</ul>` : `<p class="empty">${L("Нажми на сердце у песни, и она появится здесь.")}</p>`) : "")
+      + (t === "hist" ? (S.history.length ? `<ul>${S.history.slice(0, 100).map(x => row1(x, "play", x.id, [x.artist, ...x.by.map(k => WHY[k]).filter(Boolean)].join(", "))).join("")}</ul>` : `<p class="empty">${L("Здесь появится всё, что уже играло.")}</p>`) : "");
+  },
+  mix() {
+    const k = view.p, x = made["mix-" + k], state = mixing[k], ready = x?.tracks.length;
+    return b("unmix", "", "backb", ic("down", "left") + L("Назад")) + `<div class="hero"><span class="swirl">${swirl(k)}</span><div><h1>${TOPIC[k][0]}</h1><p class="m" style="margin:4px 0 12px">${TOPIC[k][1]}</p><div class="chips">${b("plplay", `mix-${k}:0`, "btn", ic("play", "f") + L("Слушать"), "", !ready)}${ready ? b("keepmix", k, "chip tall", L("Сохранить как плейлист")) + b("again", k, "chip tall", L("Другие песни"), "", state === "busy") : ""}</div></div></div>`
+      + (state === "busy" ? load3 : state ? `<p class="empty">${esc(state)}</p>` : "")
+      + (ready ? `<ul>${x.tracks.map((t, n) => row1(t, "plplay", `mix-${k}:${n}`)).join("")}</ul>` : x && !state ? `<p class="empty">${L("Подходящих песен не нашлось. Попробуй позже.")}</p>` : "");
   },
   artist() {
     const a = view.artist, back = b("back", "", "backb", ic("down", "left") + L("Назад"));
@@ -523,8 +549,13 @@ const PAGE = {
   pl() {
     const p = list(view.p);
     if (!p) return PAGE.lib();
-    return `<div class="hero">${img(p.tracks[0])}<div><h1>${esc(p.name)}</h1><p class="m" style="margin:4px 0 12px">${L("Песен:")} ${p.tracks.length}</p><div class="chips">${b("plplay", p.id + ":0", "btn", ic("play", "f") + L("Слушать"), "", !p.tracks.length)}${b("droppl", p.id, "chip tall", L("Удалить"))}</div></div></div>`
-      + (p.tracks.length ? `<ul>${p.tracks.map((t, n) => row1(t, "plplay", p.id + ":" + n)).join("")}</ul>` : `<p class="empty">${L("Здесь пока нет песен. Нажми плюс у любой песни, чтобы добавить её сюда.")}</p>`);
+    if (plMore.id !== p.id) loadPl(p);
+    const all = sorted(p), n = p.tracks.length, art = p.tracks.find(t => t.art), min = Math.round(p.tracks.reduce((x, t) => x + t.duration, 0) / 60), h = Math.floor(min / 60);
+    const long = h ? `${h} ${L("ч")} ${min % 60} ${L("мин")}` : `${min} ${L("мин")}`;
+    return b("go", "lib", "backb", ic("down", "left") + L("Медиатека")) + `<div class="plh">${art ? `<i class="glow" style="background-image:url('${esc(encodeURI(art.art))}')"></i>` : ""}${mosaic(p.tracks)}<div><span class="s m">${L("Плейлист")}</span><h1>${esc(p.name)}${b("rename", p.id, "ib", ic("pen"), L("Переименовать"))}</h1><p class="m">${L("Песен:")} ${n}${n ? ", " + long : ""}${plMore.google ? ". " + L("Есть в YouTube Music") : ""}</p>
+      <div class="chips">${b("plplay", all.id + ":0", "btn", ic("play", "f") + L("Слушать"), "", !n)}${b("shuffle", p.id, "chip tall ico", ic("mix") + L("Вперемешку"), "", n < 2)}${b("addto", p.id, "chip tall ico", ic("plus") + L("Добавить"))}${b("droppl", p.id, "chip tall ico", ic("bin"), L("Удалить плейлист"))}</div></div></div>`
+      + (n ? `<div class="bar2"><label class="find">${ic("find")}<input data-t="plq" placeholder="${L("Найти в плейлисте")}" aria-label="${L("Найти в плейлисте")}" autocomplete="off">${b("clr", "plq", "ib clr", ic("wclose"), L("Очистить"))}</label>${b("sort", "", "chip tall", {own: L("Свой порядок"), name: L("По названию"), who: L("По артисту"), new: L("Сначала новые")}[view.sort] + ic("down"), L("Порядок песен"))}</div><ul data-t="plr"></ul>` : `<p class="empty">${L("Здесь пока нет песен. Нажми «Добавить» и выбери их в поиске.")}</p>`)
+      + (n ? `<h2 class="hd2">${L("Подойдёт сюда")}${b("other6", "", "m s", L("Другие"))}</h2>` + (plMore.busy ? load3 : plMore.tracks.length ? `<ul>${plMore.tracks.map(t => `<li class="tr">${b("play", t.id, "", img(t) + two(t, `${t.artist}. ${L("Похожа на «")}${t.to}${L("»")}`))}${b("fit", t.id, "ib", ic("plus"), L("Добавить в плейлист"))}${dots(t)}</li>`).join("")}</ul>` : `<p class="empty">${L("Сейчас ничего не нашлось. Попробуй позже.")}</p>`) : "");
   },
   set() {
     const s = SEC[view.sec];
@@ -532,22 +563,118 @@ const PAGE = {
     return `<h1>${L("Настройки")}</h1><div style="margin:14px -10px 0">${Object.entries(SEC).filter(([k]) => k !== "keys" || !small.matches).map(([k, x]) => b("sec", k, "sec", `<span class="ico">${ic(x[0])}</span><span><b class="el">${x[1]}</b><span class="el m s">${esc(x[2]())}</span></span>`)).join("")}</div>${kofi("btn give", L("Поддержи бесплатный проект"))}`;
   }
 };
-function results() {
-  if (!view.q && !view.genre) return `<div class="gen">${S.genres.map((g, i) => `<button data-a="genre" data-v="${g}" style="background:${GCOL[i]}">${GENRE[g]}</button>`).join("")}</div>`;
-  const head = view.list ? b("genre", view.genre, "backb", ic("down", "left") + GENRE[view.genre]) + `<h2 style="margin-top:0">${esc(view.list.title)}</h2>`
-    : view.genre ? b("genre", "", "backb", ic("down", "left") + L("Все жанры")) + `<h2 style="margin-top:0">${GENRE[view.genre]}</h2>` : "";
+const adding = () => { const p = list(view.to); return p ? `<div class="ask"><div><b>${L("Добавляешь в «")}${esc(p.name)}${L("»")}</b><p class="m s">${L("Найди песню или открой жанр и нажимай плюс.")}</p></div>${b("pl", p.id, "btn", L("Готово"))}</div>` : ""; };
+const results = () => adding() + found1();
+function found1() {
+  if (!view.q && !view.genre) {
+    const day = cfg.holidays && S.holiday;
+    return `<h2>${L("Под дело и настроение")}</h2><div class="topics">${Object.keys(TOPIC).map(k => b("mix", k, "", swirl(k) + `<b>${TOPIC[k][0]}</b>`)).join("")}${day && !fest ? b("fest", day, "", swirl("fest") + `<b>${L("Праздник")}</b>`) : ""}</div>`
+      + `<h2>${L("Жанры")}</h2><div class="gen">${[...Object.keys(STYLE), ...shelfs.local.map(n => "local:" + n)].map((g, i) => b("genre", g, "", ring(g, i) + `<span class="el">${esc(styleName(g))}</span>`)).join("")}</div>`;
+  }
+  const head = view.list ? b("genre", view.genre, "backb", ic("down", "left") + esc(styleName(view.genre))) + `<h2 style="margin-top:0">${esc(view.list.title)}</h2>`
+    : view.genre ? b("genre", "", "backb", ic("down", "left") + L("Все жанры")) + `<h2 style="margin-top:0">${esc(styleName(view.genre))}</h2>` : "";
   const shelf = !view.list && found.lists.length ? `<div class="shelf">${found.lists.map(p => b("ytlist", p.id, "cv", (p.art ? `<img src="${esc(p.art)}" alt="" loading="lazy">` : `<span class="noart">${ic("lib")}</span>`) + `<span><b class="el">${esc(p.title)}</b></span>`)).join("")}</div><h2>${L("Песни")}</h2>` : "";
   if (found.busy) return head + `<p class="empty">${L("Ищу…")}</p>`;
   if (found.error) return head + `<p class="empty">${esc(found.error)}</p>`;
   return head + shelf + (found.tracks?.length ? `<ul>${found.tracks.map(t => row1(t)).join("")}</ul>` : `<p class="empty">${L("Ничего не нашлось. Попробуй другое название.")}</p>`);
 }
+// ---------- темы и жанры: рисунок из дуг, как у логотипа
+const SWIRL = { // сколько дуг, откуда, какой длины, сколько лучей, два цвета, сдвиг по высоте
+  study: [5, 150, 200, 0, "#1ee6d8", "#3f7fd0"], road: [6, 190, 160, 0, "#ffa04a", "#f2557e", -20], sport: [4, 20, 250, 6, "#ff7a78", "#ffa04a"], sleep: [2, 70, 190, 0, "#7f8cf0", "#4a57b8"],
+  party: [5, 40, 230, 8, "#c04fe0", "#f2557e"], rest: [4, 120, 180, 0, "#39b59a", "#1ec6bc"], love: [4, 100, 260, 3, "#f2557e", "#a13bd6"], sad: [3, 20, 140, 0, "#4d8fd6", "#6a74a8", 14],
+  good: [5, 60, 240, 5, "#ffa04a", "#e8b340"], energy: [6, 10, 220, 7, "#f2557e", "#ffa04a"], game: [4, 45, 270, 4, "#1ec6bc", "#a13bd6"], fest: [4, 30, 240, 6, "#39b59a", "#ff7a78"]};
+const arc = (r, from, size, c = 50) => {
+  const at = d => [c + r * Math.cos(d * Math.PI / 180), c + r * Math.sin(d * Math.PI / 180)].map(x => x.toFixed(1)).join(" ");
+  return `M${at(from)}A${r} ${r} 0 ${size > 180 ? 1 : 0} 1 ${at(from + size)}`;
+};
+const swirl = k => {
+  const [n, from, size, rays, one, two, shift = 0] = SWIRL[k];
+  const line = i => { const d = (-86 + i * 14) * Math.PI / 180, far = i % 2 ? 49 : 45; return `M${[36, far].map(r => `${(50 + r * Math.cos(d)).toFixed(1)} ${(50 + r * Math.sin(d)).toFixed(1)}`).join("L")}`; };
+  const step = rays ? 5 : 6, start = rays ? 12 : 13;
+  return `<svg class="sw1" viewBox="0 ${shift} 100 100" aria-hidden="true">${Array.from({length: n}, (_, i) => `<path d="${arc(start + i * step - (rays && n > 5 ? i * 0.6 : 0), from, size)}" stroke="${i % 2 ? two : one}"/>`).join("")}${Array.from({length: rays}, (_, i) => `<path d="${line(i)}" stroke="${two}"/>`).join("")}</svg>`;
+};
+const ring = (g, i) => `<svg class="ring" viewBox="0 0 20 20" stroke="${STYLE[g]?.[1] || ["#e8b340", "#4d8fd6", "#c04fe0"][i % 3]}" aria-hidden="true"><path d="${arc(8, i * 37, 250, 10)}"/><path d="${arc(4, i * 37, 250, 10)}"/></svg>`;
+function styleName(g) {
+  if (STYLE[g]) return STYLE[g][0];
+  const name = g.replace("local:", ""), words = name.toLowerCase().split(" "), kind = GENRE[words.pop().replace("-", "")], land = LAND[words.join(" ")];
+  return land && kind ? `${land} ${kind.toLowerCase()}` : name;
+}
+// обложка из четырёх песен
+const mosaic = tracks => { const four = [...new Map(tracks.filter(t => t.art).map(t => [t.art, t])).values()].slice(0, 4); return four.length < 4 ? img(tracks[0]) : `<span class="mos">${four.map(img).join("")}</span>`; };
+// ---------- миксы и полки медиатеки
+const shelfs = {mixes: Object.keys(SWIRL).filter(k => k !== "fest"), artists: [], local: []}, mixing = {};
+const loadLibrary = () => api("GET", "library").then(r => { Object.assign(shelfs, r); if (view.v === "lib") render(); }).catch(() => {});
+let localAsked = false;
+function loadStyles() {
+  if (localAsked) return; localAsked = true;
+  api("GET", "styles").then(r => { shelfs.local = r.local; if (view.v === "find") render(); }).catch(() => { localAsked = false; });
+}
+async function loadMix(k, again = false) {
+  if (mixing[k] === "busy") return;
+  mixing[k] = "busy"; render();
+  try { const r = await api("POST", "mix/" + k, {again}); made["mix-" + k] = {id: "mix-" + k, name: TOPIC[k][0], day: new Date().toDateString(), tracks: know(r.tracks)}; mixing[k] = ""; }
+  catch (e) { mixing[k] = e.message; }
+  render(); if (view.v === "mix" && view.p === k) rise($$("main li"));
+}
+
+// ---------- страница плейлиста
+let plMore = {id: null, albums: {}, google: false, tracks: [], busy: false};
+function loadPl(p) {
+  const mine = plMore = {id: p.id, albums: {}, google: false, tracks: [], busy: false}; view.plq = ""; view.sort = "own";
+  api("GET", `playlists/${p.id}/about`).then(r => { Object.assign(mine, r); if (plMore === mine) render(); }).catch(() => {});
+  if (p.tracks.length) fitting(mine);
+}
+function fitting(mine) {
+  mine.busy = true;
+  return api("GET", `playlists/${mine.id}/similar`).then(r => { mine.tracks = know(r.tracks); }).catch(() => { mine.tracks = []; }).then(() => { mine.busy = false; if (plMore === mine) render(); });
+}
+const SORT = {name: (x, y) => x.title.localeCompare(y.title), who: (x, y) => x.artist.localeCompare(y.artist)};
+// В другом порядке плейлист и играет: такой список живёт отдельно и свой порядок не портит
+function sorted(p) {
+  if (view.sort === "own") return p;
+  const id = `sort-${p.id}-${view.sort}`;
+  return made[id] = {id, name: p.name, tracks: view.sort === "new" ? [...p.tracks].reverse() : [...p.tracks].sort(SORT[view.sort])};
+}
+function plRows() {
+  const p = list(view.p), l = sorted(p), q = view.plq.trim().toLowerCase(), pc = !small.matches;
+  const rows = l.tracks.map((t, n) => [t, n]).filter(([t]) => !q || `${t.title} ${t.artist} ${plMore.albums[t.id] || ""}`.toLowerCase().includes(q));
+  return rows.map(([t, n]) => row1(t, "plplay", l.id + ":" + n, "", pc ? `<span class="m s el alb">${esc(plMore.albums[t.id] || "")}</span><span class="m s dur">${fmt(t.duration)}</span>` : "")).join("") || `<li class="empty">${L("Ничего не нашлось. Попробуй другое название.")}</li>`;
+}
+// ---------- карточка песни: сведения и действия без включения. На телефоне сначала короткое меню
+let song = null;
+function openSong(id) {
+  const t = T.get(id), from = view.v === "pl" && has(list(view.p).tracks, id) ? view.p : null, mine = song = {t, from, brief: small.matches, facts: null, card: null, near: null};
+  dlg().className = "song"; dlg().html = ""; songView(); if (!dlg().open) dlg().showModal(); dlg().scrollTop = 0;
+  if (!mine.brief) songLoad(mine);
+}
+function songLoad(mine) {
+  const path = `tracks/${encodeURIComponent(mine.t.id)}/`, put = k => v => { mine[k] = v; if (song === mine) songView(); };
+  quiet(api("GET", path + "facts")).then(put("facts")); quiet(api("GET", path + "card")).then(put("card"));
+  quiet(api("GET", path + "similar").then(r => { know(r.tracks); return r; })).then(put("near"));
+}
+function songView() {
+  if (!song) return;
+  const {t, from, brief, facts: f, card: c, near} = song, on = has(S.liked, t.id), no = has(S.banned, t.id), mine = S.playlists.filter(p => has(p.tracks, t.id));
+  const line = (act, icon, text, v = t.id) => b(act, v, "ln", ic(...icon) + text);
+  if (brief) return fill(dlg(), `<div class="np">${img(t)}${two(t)}${like(t)}</div>${line("one", ["play", "f"], L("Слушать"))}${line("later", ["after"], L("Включить следующей"))}${line("add", ["plus"], L("В плейлист"))}${line("aboutit", ["info"], L("О песне"))}${t.artist_id ? line("artist", ["man"], L("Артист"), t.artist_id) : ""}${from ? line("unput", ["bin"], L("Убрать из плейлиста")) : ""}${no ? line("unban", ["no"], L("Снова разрешить")) : line("banit", ["no"], L("Больше не включать"))}`);
+  const facts = [[L("Жанр"), f?.genres?.join(", ") || GENRE[t.genre]], [L("Длина"), fmt(t.duration)], [L("Сколько раз слушал"), c && !c.error && String(c.plays)], [L("Впервые"), c?.first && new Date(c.first * 1000).toLocaleDateString(document.documentElement.lang, {day: "numeric", month: "long", year: "numeric"})]].filter(x => x[1]);
+  const quick = (act, icon, text, cls = "") => b(act, t.id, "qk " + cls, ic(...icon) + `<span>${text}</span>`);
+  fill(dlg(), `${b("close", "", "ib shut", ic("wclose"), L("Закрыть"))}<div class="top">${img(t)}<div><h2>${esc(t.title)}</h2>${t.artist_id ? b("artist", t.artist_id, "who1", esc(t.artist)) : esc(t.artist)}<p class="m s">${esc([f?.album, f?.year].filter(Boolean).join(", "))}</p></div></div>
+    ${b("one", t.id, "btn", ic("play", "f") + L("Слушать"))}<div class="qks">${quick("later", ["after"], L("Следующей"))}${quick("like", ["heart", on ? "f" : ""], L("Любимое"), on ? "on" : "")}${quick("add", ["plus"], L("В плейлист"))}${no ? quick("unban", ["no"], L("Разрешить"), "on") : quick("banit", ["no"], L("Не включать"))}</div>
+    <dl>${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
+    ${mine.length ? `<p class="m s">${L("Уже в плейлистах")}</p><div class="chips">${mine.map(p => b("pl", p.id, "chip", esc(p.name))).join("")}${from ? b("unput", t.id, "chip", L("Убрать из плейлиста")) : ""}</div>` : ""}
+    <h2 class="hd2">${L("Похожие песни")}${near?.tracks?.length ? b("allnear", "", "m s", L("Включить все")) : ""}</h2>${!near ? load3 : near.tracks?.length ? `<ul>${near.tracks.slice(0, 6).map(x => `<li class="tr">${b("song", x.id, "", img(x) + two(x))}${b("one", x.id, "ib", ic("play", "f"), L("Слушать"))}</li>`).join("")}</ul>` : `<p class="empty">${esc(near.error || L("Сейчас ничего не нашлось. Попробуй позже."))}</p>`}<p class="s">${link(t)}</p>`);
+}
+// Закрыть карточку, не трогая другие окна
+const shutSong = () => { if (song) { song = null; dlg().close(); } };
+
 let searchTimer, searchNo = 0;
 function search(wait) {
   clearTimeout(searchTimer); const no = ++searchNo, q = view.q.trim();
   found.busy = !!(q || view.genre); found.error = "";
   if (!found.busy) return;
   searchTimer = setTimeout(async () => {
-    try { const r = await api("GET", "search?" + new URLSearchParams(view.list ? {list: view.list.id, genre: view.genre} : view.genre ? {genre: view.genre} : {q})); if (no !== searchNo) return; found.tracks = know(r.tracks); if (!view.list) found.lists = r.lists; }
+    try { const r = await api("GET", "search?" + new URLSearchParams(view.list ? {list: view.list.id, style: view.genre} : view.genre ? {style: view.genre} : {q})); if (no !== searchNo) return; found.tracks = know(r.tracks); if (!view.list) found.lists = r.lists; }
     catch (e) { if (no !== searchNo) return; found.error = e.message; }
     found.busy = false; render(); rise($$("[data-t=res] li, [data-t=res] .cv"));
   }, wait);
@@ -644,10 +771,18 @@ function tasteView() { // карточка слушателя: каким его
 }
 
 // Подписи зависят от языка, поэтому собираются заново, когда его меняют
-let FEST, KIND, GENRE, WHY, EQS, POWER, THEME, HOTS, BLOCK, DO, NAV, SEC, lang = null;
+let FEST, KIND, GENRE, STYLE, TOPIC, LAND, WHY, EQS, POWER, THEME, HOTS, BLOCK, DO, NAV, SEC, lang = null;
 function words() {
   lang = cfg.lang; setLang(lang);
   GENRE = {electronic: L("Электроника"), hiphop: L("Хип-хоп"), rock: L("Рок"), pop: L("Поп"), soul: L("Соул и фанк"), jazz: L("Джаз и блюз"), folk: L("Фолк"), ambient: L("Эмбиент"), classical: L("Классика"), world: L("Музыка мира")};
+  TOPIC = {study: [L("Учёба"), L("Чтобы сосредоточиться")], road: [L("Дорога"), L("Для машины и поездок")], sport: [L("Спорт"), L("Для тренировки")], sleep: [L("Сон"), L("Тихо, чтобы уснуть")],
+    party: [L("Вечеринка"), L("Чтобы танцевать")], rest: [L("Отдых"), L("Спокойно и без спешки")], love: [L("Романтика"), L("Для двоих")], sad: [L("Грусть"), L("Когда хочется погрустить")],
+    good: [L("Хорошее настроение"), L("Чтобы улыбнуться")], energy: [L("Заряд энергии"), L("Чтобы проснуться")], game: [L("Игры"), L("Фон для игры")]};
+  STYLE = {pop: [GENRE.pop, "#f2557e"], rock: [GENRE.rock, "#d8553a"], indie: [L("Инди"), "#c79a3a"], metal: [L("Метал"), "#8a90a8"], hiphop: [GENRE.hiphop, "#d9a02a"], soul: [L("R&B и соул"), "#c8662e"],
+    electronic: [GENRE.electronic, "#a13bd6"], kpop: ["K-Pop", "#e069b0"], jazz: [L("Джаз"), "#4d8fd6"], blues: [L("Блюз"), "#4a6ed0"], classical: [GENRE.classical, "#9a8fc0"], ambient: [GENRE.ambient, "#39b59a"],
+    folk: [GENRE.folk, "#6aa53a"], country: [L("Кантри"), "#b98a4a"], reggae: [L("Регги"), "#4fae5a"], latin: [L("Латино"), "#ff8a4a"], african: [L("Африка"), "#d9742a"], arabic: [L("Арабская"), "#2aa8a0"],
+    bollywood: [L("Болливуд"), "#e0559a"], screen: [L("Саундтреки"), "#1ec6bc"], decades: [L("По годам"), "#c04fe0"]};
+  LAND = {ukrainian: L("Украинский"), russian: L("Российский"), polish: L("Польский"), german: L("Немецкий"), french: L("Французский"), italian: L("Итальянский"), spanish: L("Испанский"), turkish: L("Турецкий")};
   WHY = {near: L("похожая"), try: L("эксперимент"), holiday: L("праздничная")};
   KIND = { // виды слушателя считает core.listener
     new: ["find", L("загадка"), L("Послушай ещё немного, и здесь появится твой портрет.")],
@@ -683,6 +818,7 @@ function words() {
     + col(L("Размер текста"), "", seg("size", [["small", L("Меньше")], ["mid", L("Обычный")], ["big", L("Больше")]]))
     + flip("motion", L("Анимации"), L("Плавное появление и движение"))
     + (small.matches ? "" : flip("right", L("Колонка «Дальше» справа"), L("Песня и сюрприз всегда на виду")))
+    + (win.own ? col(L("Прятать в трей"), L("Музыка играет дальше, значок остаётся возле часов"), seg("tray", [["close", L("Крестиком")], ["min", L("Кнопкой «Свернуть»")], ["off", L("Никогда")]])) : "")
     + col(L("С чего начинать"), L("Экран при запуске"), seg("first", [["home", L("Главная")], ["find", L("Поиск")], ["lib", L("Медиатека")]]))
     + `<h2>${L("Блоки на главной")}</h2>` + cfg.home.map(([k, on], i) => row(BLOCK[k], "", `<span class="ord">${b("move", i + ":-1", "ib", ic("down", "up"), `${L("Выше:")} ` + BLOCK[k], !i)}${b("move", i + ":1", "ib", ic("down"), `${L("Ниже:")} ` + BLOCK[k], i === cfg.home.length - 1)}${sw("block", k, on, BLOCK[k])}</span>`)).join("")],
   snd: ["vol", L("Звук"), () => sleep !== "0" ? `${L("Таймер сна:")} ${Math.ceil(left / 60)} ${L("мин")}` : cfg.fade ? `${L("Плавный переход")} ${cfg.fade} ${L("с")}` : L("Без плавного перехода"), () =>
@@ -704,7 +840,7 @@ function words() {
     + row(L("Вернуть обычные настройки"), L("Музыка и плейлисты останутся"), b("reset", "", "chip", L("Вернуть")))
     + `<h2>${L("Больше не включать")}</h2>` + (S.banned.length ? `<ul>${S.banned.map(t => `<li class="set">${two(t)}${b("unban", t.id, "chip", L("Вернуть"))}</li>`).join("")}</ul>` : `<p class="empty" style="padding-top:0">${L("Пусто. Сюда попадают песни после кнопки «Больше не включать».")}</p>`)],
   about: ["info", L("О программе"), () => U.version ? `${L("Вышла новая версия:")} ${U.version}` : "Offloop " + S.version, () =>
-    (U.on ? row(`Offloop ${S.version}`, U.version ? `${L("Вышла новая версия:")} ${esc(U.version)}. ${upText()}` : U.error ? esc(L(U.error)) : L("Обновления приходят с GitHub"), U.version ? upB() : b("upcheck", "", "chip", L("Проверить"))) + flip("updates", L("Обновлять автоматически"), phone ? L("Offloop сам найдёт новую версию и предложит поставить") : L("Новая версия скачается сама и встанет, когда закроешь Offloop")) : "")
+    (U.on ? row(`Offloop ${S.version}`, U.version ? `${L("Вышла новая версия:")} ${esc(U.version)}. ${upText()}` : U.error ? esc(L(U.error)) : L("Обновления приходят с GitHub"), U.version ? upB() : b("upcheck", "", "chip", L("Проверить"))) + flip("updates", L("Обновлять автоматически"), phone ? L("Offloop сам найдёт новую версию и предложит поставить") : L("Новая версия скачается сама и встанет, когда выйдешь из Offloop")) : "")
     + row(L("Музыка"), L("YouTube Music. Альбом и год: Deezer. Тексты: LRCLIB. Права принадлежат авторам и артистам. Offloop не связан с этими сервисами."), "")
     + row(L("Данные"), L("Настройки и история хранятся только на этом устройстве. Рекламы и слежки нет. YouTube, Deezer и LRCLIB видят запросы песен и твой IP-адрес, но не твоё имя. У GitHub Offloop спрашивает, нет ли новой версии. Если войти в Google, туда попадут только твои плейлисты и любимое."), "")
     + row(L("Лицензия"), L("Свободная программа, GPL-3.0. Поставляется без гарантий."), `<a class="chip lnk" href="https://github.com/DezFix/Offloop" target="_blank" rel="noreferrer">GitHub</a>`)
@@ -763,7 +899,7 @@ function eqView() {
 
 // ---------- отрисовка: меняем только те части, где что-то изменилось
 const small = matchMedia("(max-width:760px)"), light = matchMedia("(prefers-color-scheme:light)");
-const onNav = k => view.v === k || (k === "lib" && view.v === "pl") ? "on" : "";
+const onNav = k => view.v === k || (k === "lib" && view.v === "pl") || (view.v === "mix" && k === view.mixFrom) ? "on" : "";
 function fill(e, html) {
   if (!e || e.html === html) return false;
   const f = document.activeElement, inside = e.contains(f) && f.dataset.a !== undefined ? `[data-a="${CSS.escape(f.dataset.a)}"][data-v="${CSS.escape(f.dataset.v)}"]` : null;
@@ -789,6 +925,8 @@ function render() {
   if (fill(main, PAGE[view.v]()) || key !== pageKey) main.scrollTop = top;
   if (key !== pageKey) rise(main.children);
   pageKey = key;
+  if (view.v === "pl" && $("[data-t=plr]")) { const q = $("[data-t=plq]"); if (q.value !== view.plq && document.activeElement !== q) q.value = view.plq; fill($("[data-t=plr]"), plRows()); }
+  songView();
   if (view.v === "find") { const q = $("[data-t=q]"); if (q.value !== view.q && document.activeElement !== q) q.value = view.q; fill($("[data-t=res]"), results()); }
   const t = cur?.track, name = t ? `<b class="el big1">${esc(t.title)}</b><span class="el m">${esc(t.artist)}</span>` : `<b class="el big1">${L("Ничего не играет")}</b><span class="m">${L("Нажми «Удиви меня»")}</span>`;
   const art = t ? b("full", "", "open", img(t), L("Открыть песню")) : `<span class="noart huge">${LOGO}</span>`;
@@ -848,11 +986,13 @@ function toast(m) { clearTimeout(tt); const e = $("#toast"); e.textContent = m; 
 // ---------- окна
 const dlg = () => $("#dlg");
 function ask(title, text, yes, then) {
+  song = null; dlg().className = "";
   dlg().then = then;
   dlg().innerHTML = `<h2>${esc(title)}</h2><p class="m">${esc(text)}</p><div class="ft">${b("yes", "", "btn", esc(yes))}${b("close", "", "chip tall", L("Отмена"))}</div>`;
   if (!dlg().open) dlg().showModal();
 }
 function choosePl(id) {
+  song = null; dlg().className = "";
   const t = T.get(id);
   dlg().innerHTML = `<h2>${id ? L("Добавить в плейлист") : L("Новый плейлист")}</h2>${id ? `<p class="m el">${esc(t.title)}, ${esc(t.artist)}</p><div class="picks">${S.playlists.map(p => row(esc(p.name), "", sw("item", p.id + "|" + esc(id), has(p.tracks, id), esc(p.name)))).join("")}</div>` : ""}
     <form data-id="${esc(id)}"><input class="txt" name="name" maxlength="80" placeholder="${L("Название нового плейлиста")}" aria-label="${L("Название плейлиста")}" autocomplete="off"><button class="btn">${L("Создать")}</button></form><div class="ft">${b("close", "", "chip tall", L("Готово"))}</div>`;
@@ -860,6 +1000,12 @@ function choosePl(id) {
   if (!id) $("input", dlg()).focus();
 }
 
+async function setItem(p, id) {
+  const at = p.tracks.findIndex(t => t.id === id), on = at < 0;
+  await api(on ? "PUT" : "DELETE", `playlists/${p.id}/${encodeURIComponent(id)}`);
+  p.tracks = on ? [...p.tracks, T.get(id)] : p.tracks.filter(t => t.id !== id);
+  if (!on && ctx?.p === p.id && at <= ctx.n) ctx.n--; // песни сдвинулись, место в очереди то же
+}
 // ---------- действия
 const refresh = () => api("GET", "fresh?lang=" + document.documentElement.lang).then(r => { fresh = know(r.tracks); render(); }).catch(() => {});
 async function mark(kind, t, on) {
@@ -868,18 +1014,51 @@ async function mark(kind, t, on) {
   await api(on ? "PUT" : "DELETE", `marks/${kind}/${encodeURIComponent(t.id)}`);
 }
 const ACT = {
-  go(v) { setTimeout(() => $$(`nav [data-v="${v}"] .i`).forEach(pop)); view.v = v; view.full = false; view.sec = ""; rec = null; if (v === "find" && view.genre) { view.genre = ""; view.list = null; found.lists = []; } },
-  pl(v) { view.v = "pl"; view.p = +v; }, tab(v) { view.tab = v; }, full() { view.full = !view.full; },
+  go(v) { view.to = null; setTimeout(() => $$(`nav [data-v="${v}"] .i`).forEach(pop)); view.v = v; view.full = false; view.sec = ""; rec = null; if (v === "find" && view.genre) { view.genre = ""; view.list = null; found.lists = []; } if (v === "find") loadStyles(); if (v === "lib") loadLibrary(); },
+  pl(v) { shutSong(); view.v = "pl"; view.p = +v; view.to = null; plMore = {id: null}; },
+  clr(v) { const e = $(`[data-t=${v}]`); e.value = ""; e.dispatchEvent(new Event("input", {bubbles: true})); e.focus(); }, // курсор остаётся: можно сразу искать следующее
+  sort() { const l = ["own", "name", "who", "new"]; view.sort = l[(l.indexOf(view.sort) + 1) % l.length]; },
+  other6: () => fitting(plMore), addto(v) { ACT.go("find"); view.to = +v; },
+  shuffle(v) {
+    const p = list(v), l = [...p.tracks]; for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; }
+    made.mixed = {id: "mixed", name: p.name, tracks: l}; return ACT.plplay("mixed:0");
+  },
+  rename(v) {
+    const p = list(v); song = null; dlg().className = "";
+    dlg().innerHTML = `<h2>${L("Переименовать")}</h2><form data-form="rename" data-id="${p.id}"><input class="txt" name="name" maxlength="80" value="${esc(p.name)}" aria-label="${L("Название плейлиста")}" autocomplete="off"><button class="btn">${L("Сохранить")}</button></form><div class="ft">${b("close", "", "chip tall", L("Отмена"))}</div>`;
+    dlg().showModal(); $("input", dlg()).select();
+  },
+  put: v => setItem(list(view.to), v), fit: v => setItem(list(view.p), v).then(() => { plMore.tracks = plMore.tracks.filter(t => t.id !== v); }), unput: v => { const p = list(song.from); shutSong(); return setItem(p, v); },
+  song: v => openSong(v), aboutit() { song.brief = false; songLoad(song); }, one(v) { shutSong(); return start(T.get(v)); },
+  later(v) { const t = T.get(v); shutSong(); soon.push(t); toast(`${L("Следующей сыграет «")}${t.title}${L("»")}`); if (!cur?.play) return forward(); },
+  unsoon() { soon.shift(); }, banit(v) { shutSong(); if (v === cur?.track.id) return ACT.ban(); const t = T.get(v); toast(`${L("«")}${t.title}${L("» больше не включится")}`); return mark("ban", t, true); },
+  allnear() { made.near = {id: "near", name: `${L("Похожее на «")}${song.t.title}${L("»")}`, tracks: song.near.tracks}; shutSong(); return ACT.plplay("near:0"); },
+  tab(v) { view.tab = v; }, full() { view.full = !view.full; },
+  mix(v) {
+    if (view.v !== "mix") view.mixFrom = view.v === "find" ? "find" : "lib";
+    view.v = "mix"; view.p = v; view.full = false;
+    if (!made["mix-" + v] || made["mix-" + v].day !== new Date().toDateString()) loadMix(v);
+  },
+  unmix() { view.v = view.mixFrom; }, again: v => { loadMix(v, true); },
+  async keepmix(v) {
+    const x = made["mix-" + v], name = x.name, r = await api("POST", "playlists", {name, tracks: x.tracks.map(t => t.id)});
+    S.playlists.push({id: r.id, name, tracks: [...x.tracks]}); toast(L("Сохранено в плейлисты"));
+  },
+  all(v) { // любимое или история целиком: список запоминается таким, каким был при нажатии
+    made[v] = {id: v, name: v === "like" ? L("Любимое") : L("История"), tracks: v === "like" ? [...S.liked] : uniq(S.history).slice(0, 100)};
+    return ACT.plplay(v + ":0");
+  },
   genre(v) { view.genre = v; view.list = null; view.q = ""; found.tracks = null; found.lists = []; search(0); },
   card(v) { view.card = v; }, more() { view.more = !view.more; }, line(v) { handsOn = 0; seek(+v); if (!playing) resume(); },
   artist(v) {
+    shutSong();
     if (view.v !== "artist") view.from = view.v;
     view.v = "artist"; view.full = false; view.more = false; view.artist = {id: v, tracks: []};
     return quiet(artistOf(v)).then(a => { if (view.artist?.id === v) { view.artist = {...a, id: v}; render(); rise($("main").children); } });
   },
   back() { view.v = view.from; view.artist = null; },
   toggle, next: () => forward(), prev: backward, play: v => start(T.get(v)),
-  plplay(v) { const [p, n] = v.split(":").map(Number); return start(list(p).tracks[n], {c: {p, n}}); },
+  plplay(v) { const [id, n] = v.split(":"), p = made[id] ? id : +id; return start(list(p).tracks[+n], {c: {p, n: +n}}); },
   async fest(v) {
     ctx = null; fest = v; await pick();
     if (nxt) return forward(!!cur?.play);
@@ -925,8 +1104,8 @@ const ACT = {
   move(v) { const [i, d] = v.split(":").map(Number), h = cfg.home.map(x => [...x]); [h[i], h[i + d]] = [h[i + d], h[i]]; return change({home: h}); },
   rec(v) { rec = rec === v ? null : v; },
   add: v => choosePl(v), newpl: () => choosePl(""),
-  async item(v) { const i = v.indexOf("|"), p = list(v.slice(0, i)), id = v.slice(i + 1), on = !has(p.tracks, id); await api(on ? "PUT" : "DELETE", `playlists/${p.id}/${encodeURIComponent(id)}`); p.tracks = on ? [...p.tracks, T.get(id)] : p.tracks.filter(t => t.id !== id); if (ctx?.p === p.id) ctx.n = p.tracks.findIndex(t => t.id === cur?.track.id); choosePl(id); },
-  droppl(v) { const p = list(v); ask(`${L("Удалить «")}${p.name}${L("»?")}`, L("Исчезнет только список. Сами песни и любимое останутся."), L("Удалить"), async () => { await api("DELETE", "playlists/" + p.id); S.playlists = S.playlists.filter(x => x !== p); if (ctx?.p === p.id) ctx = null; }); },
+  async item(v) { const i = v.indexOf("|"), id = v.slice(i + 1); await setItem(list(v.slice(0, i)), id); choosePl(id); },
+  droppl(v) { const p = list(v); ask(`${L("Удалить «")}${p.name}${L("»?")}`, L("Исчезнет только список. Сами песни и любимое останутся."), L("Удалить"), async () => { await api("DELETE", "playlists/" + p.id); S.playlists = S.playlists.filter(x => x !== p); if (ctx?.p === p.id) ctx = null; view.v = "lib"; }); },
   wipe() { ask(L("Очистить историю?"), L("Offloop забудет, что играло и какие переходы тебе нравятся. Вернуть это нельзя. Любимое и плейлисты останутся."), L("Очистить"), async () => { await api("POST", "history/clear"); S.history = []; past = []; if (cur) cur.play = cur.play && null; await pick(); }); },
   reset() { ask(L("Вернуть обычные настройки?"), L("Вид, звук, клавиши и правила сюрпризов станут как после установки."), L("Вернуть"), async () => { cfg = S.settings = (await api("POST", "settings/reset")).settings; if (graph) wire(); els.forEach(loud); await pick(); }); },
   yes() { const f = dlg().then; dlg().close(); return f?.(); }, close() { dlg().close(); },
@@ -951,6 +1130,10 @@ document.addEventListener("submit", async e => {
   }
   const name = f.elements.name.value.trim(), id = f.dataset.id;
   if (!name) return f.elements.name.focus();
+  if (f.dataset.form === "rename") {
+    try { list(id).name = (await api("PATCH", "playlists/" + id, {name})).name; dlg().close(); } catch (x) { sayError(x); }
+    return render();
+  }
   try {
     const r = await api("POST", "playlists", {name}); S.playlists.push({id: r.id, name, tracks: []});
     if (id) await ACT.item(r.id + "|" + id); else { dlg().close(); view.v = "pl"; view.p = r.id; }
@@ -967,6 +1150,7 @@ document.addEventListener("input", e => {
   if (t === "band") { const bands = [...bandsNow()], own = cfg.eq === "own"; bands[e.target.dataset.n] = v; saveSoon({bands, eq: "own"}); soundChanged(); tick();
     if (!own) $$('[data-a=cfg][data-v^="eq:"]').forEach(x => x.setAttribute("aria-pressed", x.dataset.v === 'eq:"own"')); } // без перерисовки: она вырвала бы ползунок из руки
   if (t === "width") { saveSoon({width: v}); soundChanged(); tick(); }
+  if (t === "plq") { view.plq = e.target.value; fill($("[data-t=plr]"), plRows()); }
   if (t === "q") { view.q = e.target.value; view.genre = ""; view.list = null; found.lists = []; search(350); render(); }
 });
 document.addEventListener("change", async e => {
@@ -994,11 +1178,14 @@ document.addEventListener("keydown", e => {
   const k = Object.keys(cfg.keys).find(k => cfg.keys[k] === e.code);
   if (k) { e.preventDefault(); act(k, ""); }
 });
+let silent = 0;
 setInterval(() => {
   // звук завис без ошибки: ждём 20 секунд и открываем песню заново
   const pos = el().currentTime;
   if (playing && cur && el().track && pos === stuckAt) { if (++stuckFor >= 20) broken(L("завис")); } else stuckFor = 0;
   stuckAt = pos;
+  // на паузе обработка звука засыпает, иначе она считает тишину и тратит батарею. Просыпается в wire()
+  if (playing || !graph) silent = 0; else if (++silent === 3) graph.c.suspend();
   // связи не было: пробуем сами через 5, 10, 20 и дальше каждые 30 секунд
   if (nxt) retryStep = 5;
   if (pickError?.name === "offline" && !picking) {
@@ -1008,12 +1195,14 @@ setInterval(() => {
 }, 1000);
 addEventListener("pagehide", finish);
 $("#scan").addEventListener("close", scanOff);
+dlg().addEventListener("close", () => { if (!dlg().open) song = null; });
+dlg().addEventListener("click", e => { if (e.target === dlg() && song) dlg().close(); }); // щелчок мимо карточки
 $("#hi").addEventListener("cancel", e => { e.preventDefault(); act("hi", -1); });
 small.addEventListener("change", render); light.addEventListener("change", render);
 
 (async () => {
   try {
-    await load(); view.v = cfg.first;
+    await load(); view.v = cfg.first; if (view.v === "find") loadStyles(); if (view.v === "lib") loadLibrary();
     if (S.history[0]) cur = {track: S.history[0], heard: 0, play: null, by: S.history[0].by};
     if (!cfg.welcomed) view.step = 0;
     render(); media();

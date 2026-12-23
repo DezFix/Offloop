@@ -327,6 +327,36 @@ def choose_next(
     return None
 
 
+def mix(
+    tracks: list[Track], history: History, links: Links, rest: int, count: int, rng: random.Random | None = None
+) -> list[Track]:
+    """Микс на тему: ближе к вкусу, без недавно игравшего, не больше двух песен артиста."""
+    rng = rng or random.Random()
+    taste, tired = learn(history, links), resting(history, rest)
+    fits = [t for t in tracks if not VERSION.search(t.title)]
+    fresh = [t for t in fits if t.id not in tired]
+    if len(fresh) < count // 2:  # почти всё уже звучало: лучше повторить, чем оставить микс пустым
+        fresh += [t for t in fits if t.id in tired]
+    # случайная добавка: иначе микс каждый день получался бы из одних и тех же артистов
+    value = {t.id: taste.of(t) + 0.5 * rng.random() - (t.id in tired) for t in fresh}
+    found: list[Track] = []
+    songs, artists = set(), {}
+    for t in sorted(fresh, key=lambda t: value[t.id], reverse=True):
+        if len(found) == count:
+            break
+        if song_key(t) in songs or artists.get(t.who, 0) >= 2:
+            continue
+        songs.add(song_key(t))
+        artists[t.who] = artists.get(t.who, 0) + 1
+        found.append(t)
+    rng.shuffle(found)
+    row: list[Track] = []
+    for t in found:  # один артист не звучит дважды подряд, если есть кем разделить
+        near = lambda n: {x.who for x in row[max(0, n - 1) : n + 1]}
+        row.insert(next((n for n in range(len(row), -1, -1) if t.who not in near(n)), len(row)), t)
+    return row
+
+
 def shelf(
     pool: list[Track], history: History, links: Links, rest: int, count: int, rng: random.Random | None = None
 ) -> list[Track]:

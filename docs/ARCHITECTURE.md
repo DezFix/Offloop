@@ -72,6 +72,7 @@ offloop/
   google.py         сверка плейлистов и любимого
   update.py         обновление с GitHub Releases
   window.py         окно Windows: своя шапка и масштаб
+  tray.py           значок в трее и запрет второго запуска
   db.py             хранилище SQLite
   settings.py       значения по умолчанию и проверка настроек
   web/              интерфейс
@@ -119,12 +120,18 @@ APK пока подписан отладочным ключом. Он храни
 | `GET /api/tracks/<id>/facts`, `/lyrics` | Сведения и текст |
 | `GET /api/artists/<id>` | Страница артиста |
 | `GET /api/google`, `POST /api/google/<действие>` | Вход и сверка |
-| `GET /api/search` | Поиск по тексту или жанру |
+| `GET /api/search` | Поиск по тексту (`q`), жанру (`style`) или плейлисту (`list`) |
+| `GET /api/styles` | Жанры страны слушателя |
+| `GET /api/library` | Порядок миксов и частые артисты |
+| `POST /api/mix/<тема>` | Микс на тему. Один на день, `again: true`: собрать другой |
 | `GET /api/stream/<id>` | Звук песни по частям |
 | `POST /api/tracks/<id>/check` | Песня не заиграла: дело в ней или в связи |
 | `POST /api/plays`, `POST /api/plays/<id>/end` | Песня началась, песня закончилась |
 | `PUT`, `DELETE /api/marks/<like или ban>/<id>` | Любимое, «Больше не включать» |
-| `POST`, `DELETE /api/playlists…` | Плейлисты и песни в них |
+| `POST`, `PATCH`, `DELETE /api/playlists…` | Плейлисты и песни в них |
+| `GET /api/playlists/<id>/about`, `/similar` | Альбомы песен и что подойдёт в плейлист |
+| `GET /api/tracks/<id>/card`, `/similar` | Сколько раз слушали, похожие песни |
+| `PUT /api/tray` | Песня и меню для значка в трее |
 | `PATCH /api/settings`, `POST /api/settings/reset` | Изменить или вернуть настройки |
 | `POST /api/history/clear` | Забыть историю |
 
