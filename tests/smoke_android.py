@@ -28,6 +28,14 @@ def adb(*args, check=True):
     return subprocess.run(["adb", *args], check=check, timeout=120, capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
 
 
+def alive():
+    """Отвечает ли сам эмулятор. adb get-state не годится: упавший он ещё долго считает подключённым."""
+    try:
+        return "ok" in subprocess.run(["adb", "shell", "echo", "ok"], timeout=20, capture_output=True, text=True).stdout
+    except subprocess.TimeoutExpired:
+        return False
+
+
 def shot(name):
     with open(f"shots/{name}.png", "wb") as f:
         f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], timeout=60, capture_output=True).stdout)
@@ -171,11 +179,13 @@ def main(apk):
 
 
 if __name__ == "__main__":
+    if os.path.exists("shots/emulator-died"):  # от прошлой попытки
+        os.remove("shots/emulator-died")
     try:
         main(sys.argv[1])
     except BaseException:
-        # эмулятор на серверах GitHub иногда падает сам: тогда сборка повторит проверку один раз
-        if subprocess.run(["adb", "get-state"], timeout=60, capture_output=True, text=True).stdout.strip() != "device":
+        # эмулятор на серверах GitHub иногда падает сам: тогда сборка повторит проверку
+        if not alive():
             print("ЭМУЛЯТОР УПАЛ")
             open("shots/emulator-died", "w").close()
             os._exit(1)
