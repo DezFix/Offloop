@@ -11,6 +11,7 @@ from datetime import date
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import segno
 from flask import Flask, Response, jsonify, request, send_from_directory
 
 from . import __version__
@@ -20,6 +21,8 @@ from .google import Google, Trouble
 from .holidays import choose as choose_festive, current, started
 from .info import Info
 from .settings import clean, defaults
+from .update import Updater
+from .window import ACTIONS, Desktop
 from .youtube import GENRES, Gone, Offline, YouTube
 
 log = logging.getLogger("offloop")
@@ -32,14 +35,18 @@ def error(code: int, name: str, text: str):
     return jsonify(error=name, text=text), code
 
 
-def create_app(store: Store, youtube: YouTube | None = None, info: Info | None = None, google: Google | None = None, background: bool = True, today=date.today) -> Flask:
+def create_app(store: Store, youtube: YouTube | None = None, info: Info | None = None, google: Google | None = None, background: bool = True, today=date.today,
+               updater: Updater | None = None, desktop=None) -> Flask:
     app = Flask(__name__, static_folder=None)
     app.json.ensure_ascii = False
     app.config["MAX_CONTENT_LENGTH"] = 256 * 1024
     youtube, info = youtube or YouTube(), info or Info()
     google = google or Google(store)
+    updater, desktop = updater or Updater(Path(store.path).parent), desktop or Desktop()
     if background:
         threading.Thread(target=google.run, daemon=True).start()
+        if updater.kind:
+            threading.Thread(target=updater.run, args=(lambda: settings()["updates"],), daemon=True).start()
     web = Path(__file__).parent / "web"
     filling, guard, festive_guard = threading.Lock(), threading.Lock(), threading.Lock()
     exploring: dict[str, threading.Lock] = {}
@@ -473,6 +480,39 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
         google.poke()
         return jsonify(ok=True)
 
+    # ---------- окно и обновление
+    @app.get("/api/window")
+    def window_state():
+        return jsonify(desktop.state())
+
+    @app.post("/api/window/<what>")
+    def window_do(what):
+        if what not in ACTIONS:
+            return error(404, "not_found", "Нет такого действия")
+        desktop.act(what)
+        return jsonify(desktop.state())
+
+    @app.get("/api/update")
+    def update_state():
+        return jsonify(updater.state())
+
+    @app.post("/api/update/<what>")
+    def update_do(what):
+        if what == "check":
+            updater.check()
+        elif what == "get" and background:
+            threading.Thread(target=updater.fetch, daemon=True).start()
+        elif what == "get":
+            updater.fetch()
+        elif what == "install" and updater.stage == "ready":
+            if updater.kind == "apk":
+                return jsonify(path=str(updater.file) if updater.whole() else None)
+            updater.restart = True
+            desktop.act("close")
+        else:
+            return error(404, "not_found", "Нет такого действия")
+        return jsonify(updater.state())
+
     # ---------- Google
     @app.errorhandler(Trouble)
     def trouble(e):
@@ -495,6 +535,11 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
             google.poke()
         elif what == "sync":
             later(lambda: google.sync(bool(body.get("force")))) if background else google.sync(bool(body.get("force")))
+        elif what == "share":
+            return jsonify(svg=segno.make(google.share(), error="l", micro=False).svg_inline(border=4, omitsize=True))
+        elif what == "join":
+            google.join(str(body.get("text") or ""))
+            later(google.sync) if background else google.sync()
         elif what == "off":
             google.disconnect()
         elif what == "list" and store.google_list(str(body.get("id"))):

@@ -11,6 +11,8 @@ import webbrowser
 from pathlib import Path
 
 from .server import open_server
+from .update import Updater, installed_kind
+from .window import Desktop, run
 
 
 def data_dir() -> Path:
@@ -31,7 +33,8 @@ def main() -> None:
     options = args.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
-    server, url = open_server(data_dir(), options.port)
+    desktop, updater = Desktop(), Updater(data_dir(), installed_kind())
+    server, url = open_server(data_dir(), options.port, updater, desktop)
     print("Offloop:", url, flush=True)
 
     window = None
@@ -42,9 +45,9 @@ def main() -> None:
             print("Своё окно не установлено (pip install offloop[desktop]), открываю браузер")
     if window:
         threading.Thread(target=server.run, daemon=True).start()
-        window.settings["ALLOW_DOWNLOADS"] = True
-        window.create_window("Offloop", url, width=1240, height=820, min_size=(380, 560), background_color="#0d101a")
-        window.start()
+        run(window, url, desktop)
+        if updater.finish():
+            os._exit(0)  # сразу освобождаем файлы для установщика
         return
     if not options.no_open:
         webbrowser.open(url)

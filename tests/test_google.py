@@ -60,7 +60,7 @@ class Cloud:
         if what == "videos":
             ids = [i for i in self.likes if i not in self.hide_likes] if "myRating" in params else params["id"].split(",")
             start = int(params.get("pageToken", 0))
-            page = {"items": [video(i, i not in self.lectures) for i in ids[start : start + 50]]}
+            page = {"items": [video(i, i not in self.lectures, i not in self.lectures) for i in ids[start : start + 50]]}
             return Answer(data=page | ({"nextPageToken": str(start + 50)} if start + 50 < len(ids) else {}))
         if what == "playlists" and method == "POST":
             rid = f"PL{len(self.names)}"
@@ -153,6 +153,64 @@ def test_first_sync_joins_both_sides_and_deletes_nothing(env):
     before = cloud.writes
     g.sync()
     assert cloud.writes == before  # повторная сверка ничего не меняет
+
+
+def test_playlists_keep_only_music_and_youtube_is_untouched(env):
+    store, cloud, g = env
+    cloud.put("P1", "Утро", ["m", "n", "vlog", "talk"])
+    g.sync()  # раньше видео попадали в плейлист: повторяем это состояние
+    playlist = store.playlists()[0]["id"]
+    assert "vlog" in items(store, "Утро")
+    with store.db as db:
+        db.execute("DELETE FROM google_kind")
+    cloud.lectures = {"vlog", "talk", "own"}
+    writes = cloud.writes
+    for _ in range(2):
+        g.sync()
+        later(store)
+    assert items(store, "Утро") == ["m", "n"] and cloud.writes == writes
+    assert [i for _, i in cloud.lists["P1"]] == ["m", "n", "vlog", "talk"]
+    assert store.google_lists()[0]["count"] == 2
+    store.set_item(playlist, song(store, "own"), True)  # выбрано в Offloop: остаётся при любой рубрике
+    for _ in range(3):
+        g.sync()
+        later(store)
+    assert "own" in items(store, "Утро") and [i for _, i in cloud.lists["P1"]].count("own") == 1
+
+
+def test_phone_joins_by_qr(env, tmp_path):
+    store, cloud, g = env
+    key = {"client_id": "1-a.apps.googleusercontent.com", "client_secret": "GOCSPX-abcdefghij", "refresh": "1//0abc-DEF_ghi"}
+    store.set_google(**key)
+    revoked, post = [], cloud.post
+
+    def answer(url, data, timeout):
+        if url.endswith("revoke"):
+            revoked.append(data["token"])
+        if data.get("refresh_token") == key["refresh"]:
+            return Answer(data={"access_token": "a"})
+        return post(url, data, timeout)
+
+    cloud.post, cloud.likes = answer, ["a"]
+    pc = create_app(store, google=g, background=False).test_client()
+    assert pc.post("/api/google/share", json={}, headers=HEAD).json["svg"].startswith("<svg")
+    assert pc.post("/api/google/share", json={}).status_code == 403
+    assert key["refresh"] not in pc.get("/api/google").text
+
+    phone_store = Store(tmp_path / "phone.db")
+    phone_store.set_google(client_id="old", client_secret="old", refresh="old")
+    pg = Google(phone_store, cloud)
+    phone = create_app(phone_store, google=pg, background=False).test_client()
+    for bad in ("https://example.com", g.share().replace("0abc", "gone")):
+        assert phone.post("/api/google/join", json={"text": bad}, headers=HEAD).status_code == 400
+        assert phone_store.google("refresh") == "old"  # неудача прежний вход не портит
+    r = phone.post("/api/google/join", json={"text": g.share()}, headers=HEAD).json
+    assert r["on"] and r["guest"] and liked(phone_store) == {"a"} and revoked == []
+    pg.disconnect()
+    assert revoked == [] and not pg.status()["on"]  # ПК остаётся подключённым
+    g.disconnect()
+    assert revoked == [key["refresh"]]
+    phone_store.close()
 
 
 def test_changes_go_both_ways(env):

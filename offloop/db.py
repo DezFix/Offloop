@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS google(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS google_list(
   remote TEXT PRIMARY KEY, playlist INTEGER, title TEXT NOT NULL DEFAULT '', count INTEGER NOT NULL DEFAULT 0,
   "on" INTEGER NOT NULL DEFAULT 0, gone INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS google_kind(track TEXT PRIMARY KEY, music INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS google_base(list TEXT NOT NULL, track TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY(list, track));
 CREATE TABLE IF NOT EXISTS holiday(
   name TEXT NOT NULL, track TEXT NOT NULL REFERENCES track(id), lists INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(name, track)) WITHOUT ROWID;
@@ -370,6 +371,14 @@ class Store:
                 db.execute(f'UPDATE google_list SET "{key}"=? WHERE remote=?', (values[key], remote))
             if values.get("on") is False:  # после перерыва сверяем заново, ничего не удаляя
                 db.execute("DELETE FROM google_base WHERE list=?", (remote,))
+
+    def google_kinds(self) -> dict[str, bool]:
+        """Про какие видео уже известно, музыка это или нет."""
+        return {r["track"]: bool(r["music"]) for r in self.db.execute("SELECT * FROM google_kind")}
+
+    def set_google_kinds(self, kinds: dict[str, bool]) -> None:
+        with self.db as db:
+            db.executemany("INSERT OR REPLACE INTO google_kind VALUES(?,?)", list(kinds.items()))
 
     def google_base(self, key: str) -> dict[str, float]:
         return {r["track"]: r["at"] for r in self.db.execute("SELECT * FROM google_base WHERE list=?", (key,))}

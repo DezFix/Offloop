@@ -34,10 +34,42 @@ function tellPhone(now) {
 }
 // Кнопка «Назад» на телефоне. false: возвращаться некуда, приложение сворачивается
 function goBack() {
-  if (dlg().open) dlg().close(); else if (view.step >= 0) ACT.hi(view.step - 1); else if (view.eq) view.eq = false; else if (view.full) view.full = false; else if (view.sec) view.sec = ""; else if (view.v === "artist") ACT.back(); else if (view.v === "find" && view.list) { ACT.genre(view.genre); return render(), true; } else if (view.genre) view.genre = "";
+  if ($("#scan").open) scanOff(); else if (dlg().open) dlg().close(); else if (view.step >= 0) ACT.hi(view.step - 1); else if (view.eq) view.eq = false; else if (view.full) view.full = false; else if (view.sec) view.sec = ""; else if (view.v === "artist") ACT.back(); else if (view.v === "find" && view.list) { ACT.genre(view.genre); return render(), true; } else if (view.genre) view.genre = "";
   else if (view.v === "pl") view.v = "lib"; else if (view.v !== "home") view.v = "home"; else return false;
   render(); return true;
 }
+
+// ---------- своя шапка окна Windows (offloop/window.py)
+const desk = new URLSearchParams(location.search).has("window");
+let win = {own: false, max: false}, winTimer;
+async function askWindow() { win = await api("GET", "window").catch(() => win); headView(); }
+function headView() {
+  const e = $("#bar"); if (!desk || !S) return;
+  e.hidden = !win.own; document.documentElement.classList.toggle("desk", win.own);
+  if (win.own) fill(e, `<i class="edge"></i>${LOGO}<span class="el">${esc(document.title)}</span>${b("win", "min", "", ic("wmin"), L("Свернуть"))}${b("win", "max", "", ic(win.max ? "wback" : "wmax"), win.max ? L("Вернуть размер") : L("Развернуть"))}${b("win", "close", "x", ic("wclose"), L("Закрыть"))}`);
+}
+if (desk) {
+  addEventListener("resize", () => { clearTimeout(winTimer); winTimer = setTimeout(askWindow, 120); });
+  $("#bar").addEventListener("pointerdown", e => { if (e.target.matches(".edge") && !win.max) api("POST", "window/top").catch(() => {}); });
+}
+
+// ---------- обновление приложения (offloop/update.py)
+let U = {}, upTimer, upNow = false, upLater = "";
+async function askUpdate(what) {
+  U = await api(what ? "POST" : "GET", "update" + (what ? "/" + what : ""));
+  clearTimeout(upTimer);
+  if (U.on) upTimer = setTimeout(() => askUpdate().catch(() => {}), U.stage === "loading" ? 700 : 600000);
+  if (upNow && U.stage === "ready") { upNow = false; installUpdate(); }
+  if (U.error) upNow = false;
+  render();
+}
+async function installUpdate() {
+  const r = await api("POST", "update/install").catch(sayError);
+  if (phone && r) r.path ? phone.install(r.path) : toast(L("Обновление не поставилось"));
+}
+const upText = () => U.stage === "loading" ? `${L("Скачиваю…")} ${U.progress} %` : U.stage === "ready" && !phone ? L("Установится само, когда закроешь Offloop.") : `${L("Размер:")} ${Math.round(U.size / 1048576)} ${L("МБ")}`;
+const upB = () => b("upgo", "", "btn", L("Обновить"), "", U.stage === "loading");
+const upCard = () => !U.version || upLater === U.version || (U.stage === "loading" && !upNow) ? "" : `<div class="ask"><div><b>${L("Вышла новая версия:")} ${esc(U.version)}</b><p class="m s">${upText()}</p></div><div class="chips">${upB()}${b("uplater", "", "chip tall", L("Позже"))}</div></div>`;
 
 // ---------- состояние
 let S = null, cfg = {}, cur = null, nxt = null, picking = null, pickError = null, peek = false, ctx = null;
@@ -278,7 +310,7 @@ if (navigator.mediaSession) for (const [k, f] of Object.entries({play: toggle, p
   navigator.mediaSession.setActionHandler(k, d => { f(d); render(); });
 
 // ---------- кирпичики интерфейса
-const I = {tree: '<path d="M12 3l4.500 5.500h-2.500l4 5h-3l3.500 4.500h-13L9 13.500H6l4-5H7.500zM12 18v3"/>', cup: '<path d="M4 9h12v6a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4zM16 10.500h1.500a2.500 2.500 0 0 1 0 5H16M8 3v2.500M12 3v2.500"/>', love: '<path d="M12 20S4 15 4 9.200A4.200 4.200 0 0 1 12 7a4.200 4.200 0 0 1 8 2.200C20 15 12 20 12 20z"/>', pumpkin: '<path d="M12 7C8 4.500 3.500 8 3.500 13S8 21 12 19.500C16 21 20.500 18 20.500 13S16 4.500 12 7zM12 7c0-2 .8-3.200 2.500-4"/><path d="M7.500 11.500l2.500 1.500M16.500 11.500L14 13M8 16l2 .8 2-.8 2 .8 2-.8"/>', eq: '<path d="M6 4v8M6 17v3M12 4v2M12 11v9M18 4v9M18 18v2"/><circle cx="6" cy="14.500" r="2.200"/><circle cx="12" cy="8.500" r="2.200"/><circle cx="18" cy="15.500" r="2.200"/>', home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>', find: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.500 4.500"/>', lib: '<path d="M5 4v16M10 4v16M15 4.500l4 15"/>', set: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>', heart: '<path d="M12 20S4 15 4 9.200A4.200 4.200 0 0 1 12 7a4.200 4.200 0 0 1 8 2.200C20 15 12 20 12 20z"/>', play: '<path d="M8 5l11 7-11 7z"/>', pause: '<path d="M8 6v12M16 6v12" stroke-width="4"/>', next: '<path d="M6 6l9 6-9 6zM18 6v12"/>', prev: '<path d="M18 6l-9 6 9 6zM6 6v12"/>', no: '<circle cx="12" cy="12" r="8"/><path d="M6.500 6.500l11 11"/>', down: '<path d="M6 9l6 6 6-6"/>', plus: '<path d="M12 5v14M5 12h14"/>', look: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>', kbd: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/>', box: '<path d="M4 8h16v12H4zM3 4h18v4H3zM10 12h4"/>', info: '<circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 8h.01"/>', vol: '<path d="M4 10v4h4l5 4V6L8 10zM17 9a4 4 0 0 1 0 6"/>', sync: '<path d="M4 11a8 8 0 0 1 14-4l2 2M20 4v5h-5M20 13a8 8 0 0 1-14 4l-2-2M4 20v-5h5"/>', dice: '<rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M8.500 8.500h.01M15.500 8.500h.01M12 12h.01M8.500 15.500h.01M15.500 15.500h.01" stroke-width="2.800"/>'};
+const I = {tree: '<path d="M12 3l4.500 5.500h-2.500l4 5h-3l3.500 4.500h-13L9 13.500H6l4-5H7.500zM12 18v3"/>', wmin: '<path d="M5 12h14"/>', wmax: '<path d="M6 6h12v12H6z"/>', wback: '<path d="M5 9h10v10H5zM9 9V5h10v10h-4"/>', wclose: '<path d="M6 6l12 12M18 6 6 18"/>', scan: '<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M9 9h6v6H9z"/>', cup: '<path d="M4 9h12v6a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4zM16 10.500h1.500a2.500 2.500 0 0 1 0 5H16M8 3v2.500M12 3v2.500"/>', love: '<path d="M12 20S4 15 4 9.200A4.200 4.200 0 0 1 12 7a4.200 4.200 0 0 1 8 2.200C20 15 12 20 12 20z"/>', pumpkin: '<path d="M12 7C8 4.500 3.500 8 3.500 13S8 21 12 19.500C16 21 20.500 18 20.500 13S16 4.500 12 7zM12 7c0-2 .8-3.200 2.500-4"/><path d="M7.500 11.500l2.500 1.500M16.500 11.500L14 13M8 16l2 .8 2-.8 2 .8 2-.8"/>', eq: '<path d="M6 4v8M6 17v3M12 4v2M12 11v9M18 4v9M18 18v2"/><circle cx="6" cy="14.500" r="2.200"/><circle cx="12" cy="8.500" r="2.200"/><circle cx="18" cy="15.500" r="2.200"/>', home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>', find: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.500 4.500"/>', lib: '<path d="M5 4v16M10 4v16M15 4.500l4 15"/>', set: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>', heart: '<path d="M12 20S4 15 4 9.200A4.200 4.200 0 0 1 12 7a4.200 4.200 0 0 1 8 2.200C20 15 12 20 12 20z"/>', play: '<path d="M8 5l11 7-11 7z"/>', pause: '<path d="M8 6v12M16 6v12" stroke-width="4"/>', next: '<path d="M6 6l9 6-9 6zM18 6v12"/>', prev: '<path d="M18 6l-9 6 9 6zM6 6v12"/>', no: '<circle cx="12" cy="12" r="8"/><path d="M6.500 6.500l11 11"/>', down: '<path d="M6 9l6 6 6-6"/>', plus: '<path d="M12 5v14M5 12h14"/>', look: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>', kbd: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/>', box: '<path d="M4 8h16v12H4zM3 4h18v4H3zM10 12h4"/>', info: '<circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 8h.01"/>', vol: '<path d="M4 10v4h4l5 4V6L8 10zM17 9a4 4 0 0 1 0 6"/>', sync: '<path d="M4 11a8 8 0 0 1 14-4l2 2M20 4v5h-5M20 13a8 8 0 0 1-14 4l-2-2M4 20v-5h5"/>', dice: '<rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M8.500 8.500h.01M15.500 8.500h.01M12 12h.01M8.500 15.500h.01M15.500 15.500h.01" stroke-width="2.800"/>'};
 const LOGO = '<img class="mark" src="/web/logo.png" alt="">';
 const ic = (n, c = "") => `<svg class="i ${c}" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
 const b = (act, v, cls, html, label, off) => `<button data-a="${act}" data-v="${esc(v)}" class="${cls}"${label ? ` aria-label="${esc(label)}" title="${esc(label)}"` : ""}${off ? " disabled" : ""}>${html}</button>`;
@@ -472,7 +504,7 @@ const PAGE = {
       recent: () => recent.length ? `<h2>${L("Недавно играло")}</h2><div class="tiles">${recent.map(t => b("play", t.id, "tile", img(t) + `<span class="el">${esc(t.title)}</span>`)).join("")}</div>` : "",
       fresh: () => news.length ? `<h2>${L("Новое для тебя")}</h2><div class="shelf">${news.map(t => b("play", t.id, "cv", img(t) + two(t))).join("")}</div>` : "",
       pls: () => S.playlists.length ? `<h2>${L("Твои плейлисты")}</h2><div class="shelf">${S.playlists.map(p => b("pl", p.id, "cv", img(p.tracks[0]) + count(p))).join("")}</div>` : ""};
-    return `<h1>${hi}</h1>` + support() + cfg.home.filter(x => x[1]).map(x => part[x[0]]()).join("");
+    return `<h1>${hi}</h1>` + upCard() + (U.version ? "" : support()) + cfg.home.filter(x => x[1]).map(x => part[x[0]]()).join("");
   },
   find: () => `<h1>${L("Поиск")}</h1><label class="find">${ic("find")}<input data-t="q" placeholder="${L("Песня или артист")}" aria-label="${L("Поиск музыки")}" autocomplete="off" maxlength="200"></label><div data-t="res" aria-live="polite"></div>`,
   lib() {
@@ -531,6 +563,38 @@ const keyName = c => ({Space: L("Пробел"), ArrowRight: "→", ArrowLeft: "
 const label = (l, v) => l.find(x => x[0] === v)[1];
 // ---------- вход в Google и сверка (offloop/google.py)
 let G = null, gTimer, editKey = false;
+// второе устройство: ПК показывает QR-код, телефон читает его камерой
+let pair = "", pairTimer, eye = null;
+function pairOff() { clearTimeout(pairTimer); pair = ""; }
+function scanOff() { eye?.getTracks().forEach(t => t.stop()); eye = null; if ($("#scan").open) $("#scan").close(); }
+async function scan() {
+  const d = $("#scan");
+  fill(d, `<h2>${L("Наведи камеру на QR-код")}</h2><video muted playsinline></video><p class="m s" role="status">${L("На ПК он в «Настройки» → «Google» → «Подключить телефон».")}</p><div class="ft">${b("noscan", "", "chip tall", L("Отмена"))}</div>`);
+  d.showModal();
+  const video = $("video", d), end = Date.now() + 120000;
+  try {
+    if (!window.jsQR) await new Promise((ok, no) => { const s = document.createElement("script"); s.src = "/web/jsqr.js"; s.onload = ok; s.onerror = no; document.head.append(s); });
+    const stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: "environment", width: {ideal: 1280}, height: {ideal: 720}}});
+    if (!d.open) return stream.getTracks().forEach(t => t.stop());
+    eye = stream; video.srcObject = stream; await video.play();
+  } catch (e) { if (d.open) { scanOff(); toast(L("Камера недоступна. Разреши её для Offloop в настройках телефона")); } return; }
+  const mine = eye, c = document.createElement("canvas"), g = c.getContext("2d", {willReadFrequently: true});
+  while (eye === mine && d.open) {
+    if (Date.now() > end) { scanOff(); return; }
+    const w = video.videoWidth, h = video.videoHeight, k = Math.min(1, 800 / Math.max(w, h));
+    if (w) {
+      c.width = w * k; c.height = h * k; g.drawImage(video, 0, 0, c.width, c.height);
+      const code = window.jsQR(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height, {inversionAttempts: "dontInvert"});
+      if (code?.data.startsWith("OFFLOOP1|")) { scanOff(); return join(code.data); }
+      if (code?.data) $("[role=status]", d).textContent = L("Это другой QR-код. Нужен тот, что показывает Offloop на ПК.");
+    }
+    await new Promise(r => setTimeout(r, 120));
+  }
+}
+async function join(text) {
+  toast(L("Подключаю…"));
+  try { await google("join", {text}); editKey = false; watchGoogle(); render(); toast(L("Готово, Google подключён")); } catch (e) { toast(e.message); }
+}
 async function google(what, body) {
   const r = what ? await api("POST", "google/" + what, body) : await api("GET", "google"), changed = G && r.rev !== G.rev;
   G = r;
@@ -546,20 +610,23 @@ const out = (href, text) => `<a href="${href}" target="_blank" rel="noreferrer">
 function googleView() {
   if (!G) return load3;
   const err = G.error ? `<p class="note">${esc(L(G.error))}</p>` : "", intro = `<p class="m" style="margin:10px 0 4px">${L("Любимое и плейлисты станут одинаковыми в Offloop на ПК, на телефоне и в YouTube Music. Музыка играет и без входа.")}</p>`;
-  if (!G.client || editKey) return intro + err + `<ol class="steps">
+  const scanB = phone ? `<div class="note"><p>${L("Уже подключил Google на ПК? Просто отсканируй код с его экрана.")}</p>${b("scan", "", "btn", ic("scan") + L("Сканировать QR-код"))}</div>` : "";
+  if (!G.client || editKey) return intro + err + scanB + `<ol class="steps">
     <li>${L("Открой")} ${out("https://console.cloud.google.com/projectcreate", "Google Cloud")} ${L("и создай проект. Это бесплатно, карта не нужна.")}</li>
     <li>${L("Включи в нём")} ${out("https://console.cloud.google.com/apis/library/youtube.googleapis.com", "YouTube Data API v3")}.</li>
     <li>${L("В разделе")} ${out("https://console.cloud.google.com/auth/overview", "Google Auth Platform")} ${L("впиши любое название и свою почту, тип: External. Потом в Audience нажми Publish app, иначе вход придётся повторять каждые 7 дней.")}</li>
     <li>${L("В")} ${out("https://console.cloud.google.com/auth/clients", "Clients")} ${L("создай ключ, тип: TVs and Limited Input devices.")}</li>
-    <li>${L("Скопируй сюда оба значения. На втором устройстве впиши те же.")}</li></ol>
+    <li>${L("Скопируй сюда оба значения. Телефон потом подключится по QR-коду.")}</li></ol>
     <form data-form="key"><input class="txt" name="id" placeholder="Client ID" aria-label="Client ID" autocomplete="off" spellcheck="false"><input class="txt" name="secret" type="password" placeholder="Client secret" aria-label="Client secret" autocomplete="off"><div class="chips"><button class="btn">${L("Сохранить ключ")}</button>${editKey ? b("gkey", "", "chip tall", L("Отмена")) : ""}</div></form>`;
   if (G.code) return intro + `<div class="code"><p>${L("Открой")} ${out(esc(G.url), esc(G.url.replace(/^https:\/\/(www\.)?/, "")))} ${L("на любом устройстве и введи код:")}</p><b>${esc(G.code)}</b><p class="m s">${L("Google предупредит, что приложение не проверено: это твой собственный ключ. Нажми «Дополнительно» и продолжи.")}</p>${load3}${b("goff", "", "chip", L("Отмена"))}</div>`;
-  if (!G.on) return intro + err + `<div class="chips" style="margin-top:14px">${b("gon", "", "btn", L("Войти в Google"))}${b("gkey", "", "chip tall", L("Сменить ключ"))}</div>`;
+  if (!G.on) return intro + err + scanB + `<div class="chips" style="margin-top:14px">${b("gon", "", "btn", L("Войти в Google"))}${b("gkey", "", "chip tall", L("Сменить ключ"))}</div>`;
   const a = G.asks;
   return row(esc(G.account || "Google"), G.busy ? L("Сверяю…") : G.last ? `${L("Сверено:")} ` + when(G.last) : "", b("gsync", "", "chip", L("Сверить сейчас"), "", G.busy)) + err
     + (a ? `<div class="note"><p>${a.here ? L("В YouTube исчезло много песен. Убрать их и здесь?") : L("Здесь исчезло много песен. Убрать их и в YouTube?")} ${a.name ? L("Плейлист «") + esc(a.name) + L("»") : L("Любимое")}: ${a.count}</p>${b("gforce", "", "chip", L("Да, убрать"))}</div>` : "")
+    + (phone ? "" : pair ? `<div class="pair"><div class="qr">${pair}</div><div><b>${L("Подключи телефон")}</b><ol class="steps"><li>${L("Открой Offloop на телефоне.")}</li><li>${L("Зайди в «Настройки» → «Google».")}</li><li>${L("Нажми «Сканировать QR-код» и наведи камеру сюда.")}</li></ol><p class="m s">${L("Никому не показывай этот код: он даёт доступ к твоему YouTube. Через две минуты он спрячется.")}</p>${b("pair", "", "chip", L("Спрятать"))}</div></div>`
+      : row(L("Телефон"), L("Подключится по QR-коду, вводить ничего не нужно"), b("pair", "", "chip", L("Подключить телефон"))))
     + row(L("Любимое"), L("Песни из «Понравившихся», обычные видео не попадают"), "")
-    + `<h2>${L("Плейлисты")}</h2>` + (G.lists.length ? G.lists.map(x => row(esc(x.title), x.gone ? L("Удалён в YouTube, здесь остался") : `${L("Песен:")} ${x.count}`, x.gone ? "" : sw("glist", x.remote, x.on, esc(x.title)))).join("") : `<p class="empty" style="padding-top:0">${L("Появятся после первой сверки.")}</p>`)
+    + `<h2>${L("Плейлисты")}</h2><p class="m s">${L("Сюда попадает только музыка. Обычные видео остаются в YouTube.")}</p>` + (G.lists.length ? G.lists.map(x => row(esc(x.title), x.gone ? L("Удалён в YouTube, здесь остался") : `${L("Песен:")} ${x.count}`, x.gone ? "" : sw("glist", x.remote, x.on, esc(x.title)))).join("") : `<p class="empty" style="padding-top:0">${L("Появятся после первой сверки.")}</p>`)
     + `<div class="chips" style="margin-top:18px">${b("goff", "", "chip", L("Отключить Google"))}</div>`;
 }
 let taste = null;
@@ -636,9 +703,10 @@ function words() {
     + row(L("Очистить историю"), L("Offloop забудет, что играло и чему научился"), b("wipe", "", "chip", L("Очистить")))
     + row(L("Вернуть обычные настройки"), L("Музыка и плейлисты останутся"), b("reset", "", "chip", L("Вернуть")))
     + `<h2>${L("Больше не включать")}</h2>` + (S.banned.length ? `<ul>${S.banned.map(t => `<li class="set">${two(t)}${b("unban", t.id, "chip", L("Вернуть"))}</li>`).join("")}</ul>` : `<p class="empty" style="padding-top:0">${L("Пусто. Сюда попадают песни после кнопки «Больше не включать».")}</p>`)],
-  about: ["info", L("О программе"), () => "Offloop " + S.version, () =>
-    row(L("Музыка"), L("YouTube Music. Альбом и год: Deezer. Тексты: LRCLIB. Права принадлежат авторам и артистам. Offloop не связан с этими сервисами."), "")
-    + row(L("Данные"), L("Настройки и история хранятся только на этом устройстве. Рекламы и слежки нет. YouTube, Deezer и LRCLIB видят запросы песен и твой IP-адрес, но не твоё имя. Если войти в Google, туда попадут только твои плейлисты и любимое."), "")
+  about: ["info", L("О программе"), () => U.version ? `${L("Вышла новая версия:")} ${U.version}` : "Offloop " + S.version, () =>
+    (U.on ? row(`Offloop ${S.version}`, U.version ? `${L("Вышла новая версия:")} ${esc(U.version)}. ${upText()}` : U.error ? esc(L(U.error)) : L("Обновления приходят с GitHub"), U.version ? upB() : b("upcheck", "", "chip", L("Проверить"))) + flip("updates", L("Обновлять автоматически"), phone ? L("Offloop сам найдёт новую версию и предложит поставить") : L("Новая версия скачается сама и встанет, когда закроешь Offloop")) : "")
+    + row(L("Музыка"), L("YouTube Music. Альбом и год: Deezer. Тексты: LRCLIB. Права принадлежат авторам и артистам. Offloop не связан с этими сервисами."), "")
+    + row(L("Данные"), L("Настройки и история хранятся только на этом устройстве. Рекламы и слежки нет. YouTube, Deezer и LRCLIB видят запросы песен и твой IP-адрес, но не твоё имя. У GitHub Offloop спрашивает, нет ли новой версии. Если войти в Google, туда попадут только твои плейлисты и любимое."), "")
     + row(L("Лицензия"), L("Свободная программа, GPL-3.0. Поставляется без гарантий."), `<a class="chip lnk" href="https://github.com/DezFix/Offloop" target="_blank" rel="noreferrer">GitHub</a>`)
     + row(L("Приветствие"), L("Язык, жанры и сюрпризы за три шага"), b("hi", "0", "chip", L("Открыть")))
     + row(L("Поддержать"), L("Offloop бесплатный. Если он нашёл тебе хорошую песню, можно угостить автора кофе"), kofi("chip lnk", "Ko-fi"))]
@@ -754,9 +822,10 @@ function render() {
   }
   showFull(full, open, from);
   if (t && shown !== t.id) { if (shown) { swap($(".np img")); rise($$(".np>span")); } shown = t.id; } // сменилась песня
+  main.dataset.v = view.v;
   document.title = t && playing ? `${t.title} · ${t.artist}` : "Offloop";
   if (navigator.mediaSession) navigator.mediaSession.playbackState = playing ? "playing" : "paused";
-  eqView(); hiView();
+  headView(); eqView(); hiView();
   tellPhone(); tick();
 }
 function tick() {
@@ -840,9 +909,14 @@ const ACT = {
   love(v) { const l = cfg.love; return change({love: l.includes(v) ? l.filter(x => x !== v) : [...l, v]}).then(() => pick()); },
   gen(v) { const l = cfg.off; return change({off: l.includes(v) ? l.filter(x => x !== v) : [...l, v]}).then(() => { refresh(); return pick(); }); },
   sec(v) { view.v = "set"; view.full = false; view.sec = v; rec = null; if (v === "goog") google().then(watchGoogle).catch(sayError); if (v === "wow") api("GET", "taste").then(r => { taste = r; render(); $$(".me .bars i, .learn i").forEach((e, i) => move(e, [{transform: "scaleX(0)"}, {transform: "none"}], 600, i * 70)); }).catch(() => {}); },
+  win(v) { api("POST", "window/" + v).then(() => setTimeout(askWindow, 200)).catch(() => {}); },
+  upgo() { upNow = true; return askUpdate(U.stage === "ready" ? "" : "get"); }, uplater() { upLater = U.version; },
+  async upcheck() { await askUpdate("check"); if (!U.version) toast(L("У тебя последняя версия")); },
   gkey() { editKey = !editKey; },
+  scan() { scan(); }, noscan() { scanOff(); },
+  async pair() { if (pair) return pairOff(); const r = await api("POST", "google/share", {}); pair = r.svg; clearTimeout(pairTimer); pairTimer = setTimeout(() => { pairOff(); render(); }, 120000); },
   gon: () => google("connect").then(watchGoogle), gsync: () => google("sync").then(watchGoogle), gforce: () => google("sync", {force: true}).then(watchGoogle),
-  goff() { if (!G.on) return google("off"); ask(L("Отключить Google?"), L("Песни и плейлисты останутся и здесь, и в YouTube, но перестанут меняться вместе."), L("Отключить"), () => google("off")); },
+  goff() { if (!G.on) return google("off"); pairOff(); ask(L("Отключить Google?"), L("Песни и плейлисты останутся и здесь, и в YouTube, но перестанут меняться вместе.") + (G.guest ? "" : " " + L("Устройства, подключённые по QR-коду, тоже отключатся.")), L("Отключить"), () => google("off")); },
   glist: v => google("list", {id: v, on: !G.lists.find(x => x.remote === v).on}),
   cfg(v) { const i = v.indexOf(":"), k = v.slice(0, i), r = change({[k]: JSON.parse(v.slice(i + 1))}); if (["eq", "lowcut", "highcut"].includes(k)) soundChanged(); return ["power", "rest"].includes(k) ? r.then(() => pick()) : r; },
   flip(k) { const r = change({[k]: !cfg[k]}); if (k === "open") peek = cfg.open; if (["level", "same", "eqon"].includes(k)) soundChanged(); return r; },
@@ -933,6 +1007,7 @@ setInterval(() => {
   if (playing && left && !--left) { sleep = "0"; const e = el(); ramp(e, 0, 4, () => { pause(); e.gain = 1; loud(e); render(); toast(L("Таймер сна остановил музыку")); }); }
 }, 1000);
 addEventListener("pagehide", finish);
+$("#scan").addEventListener("close", scanOff);
 $("#hi").addEventListener("cancel", e => { e.preventDefault(); act("hi", -1); });
 small.addEventListener("change", render); light.addEventListener("change", render);
 
@@ -942,7 +1017,9 @@ small.addEventListener("change", render); light.addEventListener("change", rende
     if (S.history[0]) cur = {track: S.history[0], heard: 0, play: null, by: S.history[0].by};
     if (!cfg.welcomed) view.step = 0;
     render(); media();
+    if (desk) askWindow();
     google().then(watchGoogle).catch(() => {});
+    setTimeout(() => askUpdate().catch(() => {}), 6000);
     await pick(); refresh();
   } catch (e) { $("#app").innerHTML = `<p class="empty" style="padding:40px">${esc(e.message)}</p>`; }
 })();

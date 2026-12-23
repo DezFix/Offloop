@@ -27,6 +27,7 @@ SETTLE = 15 * 60  # столько Google может не показывать �
 MANY = 20  # удаление большего числа песен за раз требует подтверждения
 MUSIC = "10"  # категория «Музыка»
 LIKES = "likes"
+PAIR = "OFFLOOP1"  # с этого начинается QR-код для второго устройства
 
 
 class Trouble(Exception):
@@ -48,6 +49,11 @@ def seconds(iso: str) -> int:
     parts = re.fullmatch(r"P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?", iso or "")
     d, h, m, s = (int(x or 0) for x in parts.groups()) if parts else (0, 0, 0, 0)
     return ((d * 24 + h) * 60 + m) * 60 + s
+
+
+def is_music(video: dict) -> bool:
+    s = video["snippet"]
+    return s.get("categoryId") == MUSIC or s["channelTitle"].endswith(" - Topic")
 
 
 def to_song(video: dict) -> dict | None:
@@ -79,7 +85,7 @@ class Google:
     def status(self) -> dict:
         get = self.store.google
         return {
-            "client": bool(get("client_id")), "on": bool(get("refresh")), "account": get("account"), "busy": self.busy,
+            "client": bool(get("client_id")), "on": bool(get("refresh")), "guest": bool(get("guest")), "account": get("account"), "busy": self.busy,
             "error": self.error, "asks": self.asks, "last": float(get("last") or 0), "rev": self.rev,
             "code": self.flow and self.flow["code"], "url": self.flow and self.flow["url"],
             "lists": self.store.google_lists(),
@@ -133,9 +139,33 @@ class Google:
             return True
         return False
 
+    def share(self) -> str:
+        """Ключ и вход для QR-кода. Кто его прочитает, получит доступ к YouTube, поэтому показываем только по просьбе."""
+        parts = [self.store.google(k) or "" for k in ("client_id", "client_secret", "refresh")]
+        if not all(parts):
+            raise Trouble("Сначала войди в Google")
+        return "|".join([PAIR, *parts])
+
+    def join(self, text: str) -> None:
+        """Подключиться по QR-коду другого устройства. Прежний вход забываем, только когда новый проверен."""
+        found = re.fullmatch(PAIR + r"\|([\w.-]+\.apps\.googleusercontent\.com)\|([\w-]{10,100})\|([\w/.~+=-]{10,600})", text)
+        if not found:
+            raise Trouble("Это не QR-код Offloop")
+        client, secret, refresh = found.groups()
+        a = self._auth("token", client_id=client, client_secret=secret, refresh_token=refresh, grant_type="refresh_token")
+        if "access_token" not in a:
+            raise Trouble("Этот QR-код больше не действует. Открой на ПК новый")
+        with self.lock:
+            # отзывать прежний вход нельзя: Google отключил бы и устройство, которое показало код
+            self.store.forget_google()
+            self.store.set_google(client_id=client, client_secret=secret, refresh=refresh, guest="1")
+            self.flow, self.error, self.asks = None, "", None
+            self.token, self.until = a["access_token"], time.time() + a.get("expires_in", 3600) - 60
+
     def disconnect(self) -> None:
         """Забыть вход. Песни и плейлисты остаются и здесь, и в YouTube."""
-        refresh = self.store.google("refresh")
+        # вход, полученный по QR-коду, общий: отзывает его только устройство, где входили
+        refresh = None if self.store.google("guest") else self.store.google("refresh")
         self.flow, self.token, self.until, self.error, self.asks = None, "", 0.0, "", None
         with self.lock:
             self.store.forget_google()
@@ -201,6 +231,13 @@ class Google:
             found |= {"yt:" + v["id"]: v for v in a.get("items", [])}
         return found
 
+    def kinds(self, ids) -> dict[str, bool]:
+        """Музыка это или обычное видео. Ответ помним: у YouTube спрашиваем один раз."""
+        known = self.store.google_kinds()
+        fresh = {i: is_music(v) for i, v in self.videos([i[3:] for i in ids if i not in known]).items()}
+        self.store.set_google_kinds(fresh)
+        return {i: k for i, k in (known | fresh).items() if i in ids}
+
     # ---------- сверка
     def sync(self, force: bool = False) -> None:
         """Свести любимое и плейлисты. force: человек подтвердил большое удаление."""
@@ -250,6 +287,8 @@ class Google:
             for i in sorted(plan[act]):
                 try:
                     acts[act](i)
+                    if act == "push":  # человек выбрал её в Offloop: значит, музыка, какую бы рубрику ни указал автор
+                        store.set_google_kinds({i: True})
                 except KeyError as e:  # песню удалили или закрыли: остальные не страдают
                     log.info("Google пропустил %s: %s", i, e)
                 if act == "push":
@@ -259,7 +298,7 @@ class Google:
     def _likes(self, force: bool) -> None:
         store = self.store
         videos = {"yt:" + v["id"]: v for v in self.pages("videos", part="snippet,contentDetails", myRating="like")
-                  if v["snippet"].get("categoryId") == MUSIC}
+                  if is_music(v)}
         order = {i: n for n, i in enumerate(videos)}
 
         def pull(ids):
@@ -309,11 +348,11 @@ class Google:
                 on = twin is not None
                 if not on and count:  # чужие видео и лекции сами не добавляем: их можно включить вручную
                     items = self._items(rid)
-                    first = self.videos([i[3:] for i in list(items)[:50]])
-                    on = sum(v["snippet"].get("categoryId") == MUSIC for v in first.values()) * 2 > len(first)
+                    first = self.kinds(list(items)[:50])
+                    on = sum(first.values()) * 2 > len(first)
                 store.set_google_list(rid, title=title, count=count, on=on, playlist=twin)
             else:
-                store.set_google_list(rid, title=title, count=count, gone=False)
+                store.set_google_list(rid, title=title, gone=False, **({} if link["on"] else {"count": count}))
             link = store.google_list(rid)
             if not link["on"]:
                 continue
@@ -345,6 +384,15 @@ class Google:
     def _one(self, rid: str, playlist: int, title: str, items: dict[str, list[str]], force: bool) -> None:
         store = self.store
         local = {t["id"] for p in store.playlists() if p["id"] == playlist for t in p["tracks"]}
+        # обычные видео в Offloop не нужны: пришедшие раньше убираем, в YouTube они остаются
+        videos = {i for i, music in self.kinds(items).items() if not music} - (local - store.google_base(rid).keys())
+        for i in videos & local:
+            store.set_item(playlist, i, False)
+            self.rev += 1
+        store.set_google_base(rid, videos, None)
+        local -= videos
+        items = {i: rows for i, rows in items.items() if i not in videos}
+        store.set_google_list(rid, count=len(items))
         order = {i: n for n, i in enumerate(items)}
 
         def pull(ids):

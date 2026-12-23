@@ -38,6 +38,7 @@ chaquopy {
             install("requests>=2.32,<3")
             install("ytmusicapi>=1.12,<2")
             install("yt-dlp>=2026.12.12")
+            install("segno>=1.6,<2")
         }
     }
     sourceSets { getByName("main") { srcDir(pythonDir) } }

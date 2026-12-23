@@ -18,7 +18,7 @@ def words():
 
 def test_everything_is_translated():
     used = {json.loads(k) for k in re.findall(r'\bL\(("(?:[^"\\]|\\.)*")\)', read("offloop/web/app.js"))}
-    for file in ("offloop/app.py", "offloop/google.py"):
+    for file in ("offloop/app.py", "offloop/google.py", "offloop/update.py"):
         used |= {t for t in re.findall(r'(?:error\(\d+, "\w+", |Trouble\(|error = (?:None, )?\(?|else )"([^"]+)"', read(file)) if CYRILLIC.search(t)}
     known = words()
     assert len(used) > 250 and used - known.keys() == set()

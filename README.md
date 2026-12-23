@@ -18,7 +18,8 @@ Streaming services tend to play the same songs in circles. Offloop does the oppo
 - **No repeats**: played songs don't come back unless you play them yourself or change the setting.
 - **Song card**: album, year, genre, artist, similar artists and synced lyrics.
 - **10-band equalizer** right next to the volume, with presets, low and high cut filters, stereo width, the same loudness for every song, crossfade and a sleep timer.
-- **Optional Google sync**: the same playlists and liked songs on your PC, phone and in YouTube Music. [How to set it up](docs/GOOGLE.md) (in Russian, the steps are also in the app).
+- **Optional Google sync**: the same playlists and liked songs on your PC, phone and in YouTube Music. Connect the phone by scanning a QR code on your PC. [How to set it up](docs/GOOGLE.md) (in Russian, the steps are also in the app).
+- **Updates itself** from GitHub Releases: on Windows when you close it, on Android with one button.
 - **No ads, no telemetry, no account needed.** Your data stays on your device.
 
 ## Install

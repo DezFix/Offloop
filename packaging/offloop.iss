@@ -45,3 +45,11 @@ Name: "{autodesktop}\Offloop"; Filename: "{app}\Offloop.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\Offloop.exe"; Description: "{cm:LaunchProgram,Offloop}"; Flags: nowait postinstall skipifsilent
+; обновление из самого приложения: после тихой установки открыть его снова
+Filename: "{app}\Offloop.exe"; Flags: nowait; Check: Relaunch
+
+[Code]
+function Relaunch: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:RELAUNCH|0}') = '1');
+end;

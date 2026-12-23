@@ -111,9 +111,11 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radiu
 html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--text);font:400 15px/1.4 Onest,"Segoe UI",system-ui,sans-serif;overflow:hidden}
 #app{position:relative;overflow:hidden;height:100dvh;display:flex;flex-direction:column;background:var(--bg)}
-.pc .body{grid-template-columns:minmax(180px,220px) minmax(0,1fr) minmax(250px,320px)}
-.pc.noright .body{grid-template-columns:minmax(180px,220px) minmax(0,1fr)}
-.pc main>*{max-width:1000px}
+.pc .body{grid-template-columns:clamp(180px,16vw,280px) minmax(0,1fr) clamp(250px,23vw,420px)}
+.pc.noright .body{grid-template-columns:clamp(180px,16vw,280px) minmax(0,1fr)}
+/* на большом экране содержимое шире и стоит по центру */
+.pc main{padding-inline:max(24px,calc((100% - 1500px)/2))} .pc main[data-v=set]{padding-inline:max(24px,calc((100% - 960px)/2))}
+.pc .shelf{grid-template-columns:repeat(auto-fill,minmax(clamp(118px,9vw,190px),1fr))} .pc .tiles{grid-template-columns:repeat(auto-fill,minmax(clamp(180px,13vw,280px),1fr))}
 button[disabled]{opacity:.4;cursor:default}
 a{color:inherit;text-underline-offset:3px}
 .w6{font-weight:600} .blk{display:block} .nm{margin-top:12px} .big1{font-size:18px;font-weight:700}
@@ -151,7 +153,7 @@ button.np{flex:1;text-align:left;border-radius:8px} .dock button.np:hover b{text
 .lines button{display:block;width:100%;padding:7px 0;font-size:20px;line-height:1.35;font-weight:600;color:var(--text);opacity:.45;transition:opacity .3s,transform .3s;transform-origin:0 50%} .lines button:hover{opacity:.8} .lines .now{opacity:1;transform:scale(1.04)}
 .lines{padding-right:4%} .plain{white-space:pre-line;font-size:17px;line-height:1.6}
 .pc .full{inset:0 0 92px;padding:14px 32px 0;display:flex;flex-direction:column;overflow:hidden}
-.pc .full .two{flex:1;min-height:0;display:grid;grid-template-columns:minmax(220px,min(38vw,56vh)) minmax(0,1fr);gap:44px;max-width:1240px;width:100%;margin:0 auto}
+.pc .full .two{flex:1;min-height:0;display:grid;grid-template-columns:minmax(220px,min(38vw,56vh)) minmax(0,1fr);gap:44px;max-width:1600px;width:100%;margin:0 auto}
 .pc .full .lft{align-self:center;padding-bottom:24px} .pc .full .tt .row{display:flex;align-items:center;gap:10px} .pc .full .tt .row>div{flex:1;min-width:0}
 .pc .full .rgt{display:flex;flex-direction:column;min-height:0;padding-top:10px} .pc .full .panel{flex:1;overflow:auto;padding:4px 12px 32px 2px;scrollbar-color:var(--edge) transparent}
 .pc .full .next{max-width:420px}
@@ -216,3 +218,13 @@ input[data-t=seek]::-moz-range-track,input[data-t=vol]::-moz-range-track{backgro
 
 /* Поддержка */
 .ask{display:flex;flex-wrap:wrap;align-items:center;gap:14px 20px;margin-top:16px;padding:16px 18px;border-radius:12px;background:var(--card);border:1px solid var(--line)} .ask>div:first-child{flex:1 1 260px} a.btn{text-decoration:none} .give{margin-top:20px} .ask .chips{gap:8px} .lnk{gap:8px} .lnk .i{width:18px;height:18px}
+
+/* Подключение телефона по QR-коду */
+.pair{display:flex;flex-wrap:wrap;gap:20px;align-items:center;margin:16px 0;padding:18px;border-radius:12px;background:var(--card)} .pair>div:last-child{flex:1 1 240px} .pair .qr{width:260px;max-width:100%;border-radius:10px;overflow:hidden;background:#fff} .qr svg{display:block;width:100%;height:auto} .pair .steps{margin:8px 0}
+#scan video{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px;background:#000;margin:14px 0} .note .btn{margin-top:12px;gap:8px}
+
+/* Своя шапка окна Windows */
+#bar{position:relative;display:flex;align-items:center;gap:9px;height:36px;flex:none;padding-left:14px;background:var(--side);color:var(--mute);font-size:13px;user-select:none;-webkit-app-region:drag;app-region:drag} #bar[hidden]{display:none}
+#bar .mark{width:20px} #bar span{flex:1} #bar button{width:46px;height:36px;display:grid;place-items:center;color:var(--mute);border-radius:0;-webkit-app-region:no-drag;app-region:no-drag} #bar button:hover{background:var(--hover);color:var(--text)} #bar .x:hover{background:#d9304c;color:#fff} #bar .i{width:16px;height:16px}
+#bar .edge{position:absolute;inset:0 0 auto;height:4px;cursor:ns-resize;-webkit-app-region:no-drag;app-region:no-drag}
+.desk body{display:flex;flex-direction:column} .desk #app{height:auto;flex:1;min-height:0} .desk .pc .logo{display:none}

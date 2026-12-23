@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "offloop"
-version = "0.3.2"
+version = "0.3.3"
 description = "Музыкальный плеер, который удивляет и не ходит по кругу"
 readme = "README.md"
 license = "GPL-3.0-only"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
-dependencies = ["flask>=3.1,<4", "waitress>=3,<4", "requests>=2.32,<3", "ytmusicapi>=1.12,<2", "yt-dlp>=2026.12.12"]
+dependencies = ["flask>=3.1,<4", "waitress>=3,<4", "requests>=2.32,<3", "ytmusicapi>=1.12,<2", "yt-dlp>=2026.12.12", "segno>=1.6,<2"]
 
 [project.optional-dependencies]
 desktop = ["pywebview>=6,<7"]

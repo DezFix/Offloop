@@ -70,6 +70,8 @@ offloop/
   youtube.py        поиск, похожие и звук YouTube Music
   info.py           альбом и год из Deezer, тексты из LRCLIB
   google.py         сверка плейлистов и любимого
+  update.py         обновление с GitHub Releases
+  window.py         окно Windows: своя шапка и масштаб
   db.py             хранилище SQLite
   settings.py       значения по умолчанию и проверка настроек
   web/              интерфейс

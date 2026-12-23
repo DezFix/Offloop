@@ -88,6 +88,11 @@ def main(apk):
     print("из YouTube Music:", page.js("nxt.track.artist + ' - ' + nxt.track.title"), flush=True)
     code = page.js("fetch(source(nxt.track), {headers: {Range: 'bytes=0-999'}}).then(r => r.status)")
     print("звук YouTube на этом сервере:", "есть" if code == 206 else f"не отдан, код {code}", flush=True)
+    adb("shell", "pm", "grant", APP, "android.permission.CAMERA")
+    page.js("act('scan')")
+    wait("камера для QR-кода", lambda: page.js("$('#scan video')?.videoWidth"), 30)
+    page.js("goBack()")
+    assert page.js("!$('#scan').open && !eye"), "камера не выключилась"
     page.js(TONE)  # серверам GitHub YouTube часто не отдаёт звук: дальше вместо него три минуты тона
 
     page.js("act('wow')")
@@ -144,6 +149,14 @@ def main(apk):
     time.sleep(2)
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     wait("кнопка «Назад» закрывает плеер", lambda: page.js("!view.full"), 10)
+
+    # обновление: отдаём системе этот же APK, она должна спросить разрешение
+    adb("shell", "appops", "set", APP, "REQUEST_INSTALL_PACKAGES", "allow")
+    adb("push", apk, "/data/local/tmp/new.apk")
+    adb("shell", f"run-as {APP} sh -c 'mkdir -p files/updates && cp /data/local/tmp/new.apk files/updates/Offloop-test.apk'")
+    page.js(f"phone.install('/data/data/{APP}/files/updates/Offloop-test.apk')")
+    wait("система спрашивает про обновление", lambda: "packageinstaller" in adb("shell", "dumpsys", "activity", "activities").split("ResumedActivity", 1)[-1][:300], 60)
+    shot("4-update")
     print("Готово")
 
 

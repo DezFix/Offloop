@@ -18,4 +18,13 @@ if ($p.MainWindowTitle -ne "Offloop") { throw "Окно не открылось:
 $engine = Get-CimInstance Win32_Process -Filter "name='msedgewebview2.exe'"
 if (-not $engine) { throw "Окно открылось без WebView2" }
 Write-Output "Готово: версия $($state.version), окно открыто, песня подобрана"
+if (-not (Invoke-RestMethod "$url/api/update").on) { throw "Обновление выключено в установленной программе" }
+if (-not (Invoke-RestMethod "$url/api/window").own) { throw "Своя шапка не получилась" }
 Stop-Process -Id $p.Id -Force
+Start-Sleep 2
+# так же ставит обновление само приложение: тихо и с повторным запуском
+Start-Process $Setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/RELAUNCH=1" -Wait
+foreach ($i in 1..30) { $again = Get-Process Offloop -ErrorAction SilentlyContinue; if ($again) { break }; Start-Sleep 1 }
+if (-not $again) { throw "После обновления Offloop не открылся" }
+Write-Output "Готово: после обновления открылся снова"
+$again | Stop-Process -Force
