@@ -72,7 +72,12 @@ def main(apk):
     adb("logcat", "-c")
     adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
     page = wait("страница Offloop", Page, 90)
-    wait("подобранная песня", lambda: page.js("typeof nxt !== 'undefined' && nxt && nxt.track.title"), 60)
+    try:
+        wait("подобранная песня", lambda: page.js("typeof nxt !== 'undefined' && nxt && nxt.track.title"), 60)
+    except SystemExit:
+        print("подбор:", page.js("JSON.stringify({идёт: !!picking, ошибка: pickError && [pickError.name, pickError.message]})"), flush=True)
+        print("YouTube Music:", page.js("fetch('/api/search?q=queen').then(async r => r.status + ' ' + (await r.text()).slice(0, 300))"), flush=True)
+        raise
     time.sleep(3)
     shot("0-welcome")
     assert page.js("view.step") == 0, "нет приветствия при первом запуске"
