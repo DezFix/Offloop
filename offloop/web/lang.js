@@ -19,6 +19,7 @@ const EN = {
   "Новая версия скачается сама и встанет, когда закроешь Offloop": "A new version downloads by itself and installs when you close Offloop",
   "У тебя последняя версия": "You have the latest version",
   "Обновление не поставилось": "The update didn’t install",
+  "Обновляю. Offloop закроется, потом открой его снова": "Updating. Offloop will close, then open it again",
   "Эта версия не ставится поверх старой. Скачай её с GitHub": "This version can’t install over the old one. Download it from GitHub",
   "Обновление не скачалось. Попробуй позже": "The update didn’t download. Try again later",
   "Наведи камеру на QR-код": "Point the camera at the QR code",

@@ -65,7 +65,7 @@ async function askUpdate(what) {
 }
 async function installUpdate() {
   const r = await api("POST", "update/install").catch(sayError);
-  if (phone && r) r.path ? phone.install(r.path) : toast(L("Обновление не поставилось"));
+  if (phone && r) { toast(L(r.path ? "Обновляю. Offloop закроется, потом открой его снова" : "Обновление не поставилось")); if (r.path) phone.install(r.path); }
 }
 const upText = () => U.stage === "loading" ? `${L("Скачиваю…")} ${U.progress} %` : U.stage === "ready" && !phone ? L("Установится само, когда закроешь Offloop.") : `${L("Размер:")} ${Math.round(U.size / 1048576)} ${L("МБ")}`;
 const upB = () => b("upgo", "", "btn", L("Обновить"), "", U.stage === "loading");

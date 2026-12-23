@@ -89,11 +89,29 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           pip install websocket-client
       - name: Проверить на эмуляторе
+        id: emulator
+        continue-on-error: true
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 35
           target: google_apis
           arch: x86_64
+          cores: 4
+          profile: pixel_7
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: python tests/smoke_android.py dist/Offloop-*.apk
+      - name: Проверка не прошла
+        if: steps.emulator.outcome == 'failure' && hashFiles('shots/emulator-died') == ''
+        run: exit 1
+      - name: Повторить, если упал сам эмулятор
+        if: steps.emulator.outcome == 'failure' && hashFiles('shots/emulator-died') != ''
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          cores: 4
           profile: pixel_7
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true

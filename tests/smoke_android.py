@@ -4,6 +4,7 @@ python tests/smoke_android.py Offloop.apk
 """
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -24,12 +25,12 @@ TONE = """(() => {
 
 
 def adb(*args, check=True):
-    return subprocess.run(["adb", *args], check=check, capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
+    return subprocess.run(["adb", *args], check=check, timeout=120, capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
 
 
 def shot(name):
     with open(f"shots/{name}.png", "wb") as f:
-        f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
+        f.write(subprocess.run(["adb", "exec-out", "screencap", "-p"], timeout=60, capture_output=True).stdout)
 
 
 def wait(what, get, seconds):
@@ -75,7 +76,7 @@ def main(apk):
     adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
     page = wait("страница Offloop", Page, 90)
     try:
-        wait("подобранная песня", lambda: page.js("typeof nxt !== 'undefined' && nxt && nxt.track.title"), 60)
+        wait("подобранная песня", lambda: page.js("typeof nxt !== 'undefined' && nxt && nxt.track.title"), 150)
     except SystemExit:
         print("подбор:", page.js("JSON.stringify({идёт: !!picking, ошибка: pickError && [pickError.name, pickError.message]})"), flush=True)
         print("YouTube Music:", page.js("fetch('/api/search?q=queen').then(async r => r.status + ' ' + (await r.text()).slice(0, 300))"), flush=True)
@@ -152,12 +153,19 @@ def main(apk):
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     wait("кнопка «Назад» закрывает плеер", lambda: page.js("!view.full"), 10)
 
-    # обновление: отдаём системе этот же APK, она должна спросить разрешение
+    # обновление: отдаём системе этот же APK, она должна поставить его поверх, не тронув данные
     adb("shell", "appops", "set", APP, "REQUEST_INSTALL_PACKAGES", "allow")
     adb("push", apk, "/data/local/tmp/new.apk")
     adb("shell", f"run-as {APP} sh -c 'mkdir -p files/updates && cp /data/local/tmp/new.apk files/updates/Offloop-test.apk'")
+    folder = lambda: adb("shell", "pm", "path", APP, check=False).strip()
+    old = folder()
     page.js(f"phone.install('/data/data/{APP}/files/updates/Offloop-test.apk')")
-    wait("система спрашивает про обновление", lambda: "packageinstaller" in adb("shell", "dumpsys", "activity", "activities").split("ResumedActivity", 1)[-1][:300], 60)
+    wait("обновление поставилось", lambda: folder() not in ("", old), 60)
+    time.sleep(3)
+    adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
+    page = wait("страница после обновления", Page, 90)
+    wait("песня после обновления", lambda: page.js("typeof nxt !== 'undefined' && nxt && nxt.track.title"), 150)
+    assert page.js("view.step") != 0, "после обновления пропали данные: снова приветствие"
     shot("4-update")
     print("Готово")
 
@@ -165,6 +173,13 @@ def main(apk):
 if __name__ == "__main__":
     try:
         main(sys.argv[1])
+    except BaseException:
+        # эмулятор на серверах GitHub иногда падает сам: тогда сборка повторит проверку один раз
+        if subprocess.run(["adb", "get-state"], timeout=60, capture_output=True, text=True).stdout.strip() != "device":
+            print("ЭМУЛЯТОР УПАЛ")
+            open("shots/emulator-died", "w").close()
+            os._exit(1)
+        raise
     finally:
         shot("last")
         log = adb("logcat", "-d", check=False)
