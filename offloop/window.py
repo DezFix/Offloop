@@ -35,7 +35,8 @@ class Desktop:
         self.where = lambda: "close"  # что прячет окно в трей: "close" крестик, "min" кнопка «Свернуть», "off" ничего
 
     def state(self) -> dict:
-        return {"own": self.own, "max": bool(self.form) and str(self.form.WindowState) == "Maximized"}
+        return {"own": self.own, "max": bool(self.form) and str(self.form.WindowState) == "Maximized",
+                "tray": bool(self.tray and self.tray.icon)}
 
     def tell(self, data: dict) -> None:
         """Страница сообщает, что играет: обновить значок и меню в трее."""

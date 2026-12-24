@@ -14,13 +14,14 @@ import urllib.request
 import websocket
 
 APP = "app.offloop"
+# «#» в конце: к адресу blob нельзя дописать «?again», с которым плеер заново открывает оборванную песню
 TONE = """(() => {
   const rate = 8000, n = rate * 180, v = new DataView(new ArrayBuffer(44 + n)), text = (at, s) => [...s].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
   text(0, "RIFF"); v.setUint32(4, 36 + n, true); text(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
   v.setUint32(24, rate, true); v.setUint32(28, rate, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); text(36, "data"); v.setUint32(40, n, true);
   for (let i = 0; i < n; i++) v.setUint8(44 + i, 128 + 40 * Math.sin(i * 440 * 2 * Math.PI / rate));
   const url = URL.createObjectURL(new Blob([v], {type: "audio/wav"}));
-  source = () => url; els.forEach(drop);
+  source = () => url + "#"; els.forEach(drop);
 })()"""
 
 

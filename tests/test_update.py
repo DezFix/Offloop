@@ -140,7 +140,7 @@ def test_search_may_start_at_once(tmp_path, monkeypatch):
 def test_http(tmp_path):
     store, head = Store(tmp_path / "t.db"), {"X-Offloop": "1"}
     http = create_app(store, background=False).test_client()
-    assert http.get("/api/update").json["on"] is False and http.get("/api/window").json == {"own": False, "max": False}
+    assert http.get("/api/update").json["on"] is False and http.get("/api/window").json == {"own": False, "max": False, "tray": False}
     assert http.post("/api/update/install", headers=head).status_code == 404
     assert http.post("/api/window/close").status_code == 403 and http.post("/api/window/boom", headers=head).status_code == 404
     apk = Hub(name="Offloop-0.9.0.apk", browser_download_url=update.FILES + "v0.9.0/Offloop-0.9.0.apk")

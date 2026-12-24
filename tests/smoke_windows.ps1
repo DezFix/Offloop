@@ -27,8 +27,11 @@ Write-Output "Готово: версия $($state.version), окно откры�
 if (-not (Invoke-RestMethod "$url/api/update").on) { throw "Обновление выключено в установленной программе" }
 if (-not (Invoke-RestMethod "$url/api/window").own) { throw "Своя шапка не получилась" }
 # крестик прячет окно в трей, повторный запуск возвращает его
-function Hidden { $p.Refresh(); if ($p.HasExited) { throw "Offloop закрылся вместо трея" }; $p.MainWindowHandle -eq 0 }
-Start-Sleep 3
+function Hidden { $p.Refresh(); if ($p.HasExited) { Get-Content $env:OFFLOOP_LOG -Encoding utf8 -Tail 60 | Out-Host; throw "Offloop закрылся вместо трея, код $($p.ExitCode)" }; $p.MainWindowHandle -eq 0 }
+# значок появляется, когда загрузится страница. Пока его нет, крестик закрывает Offloop совсем
+foreach ($i in 1..60) { if ((Invoke-RestMethod "$url/api/window").tray) { break }; Start-Sleep 1 }
+if (-not (Invoke-RestMethod "$url/api/window").tray) { throw "Значок в трее не появился" }
+Write-Output "Значок в трее появился через $i с"
 Invoke-RestMethod "$url/api/window/close" -Method Post -Headers @{"X-Offloop" = "1"} | Out-Null
 foreach ($i in 1..10) { if (Hidden) { break }; Start-Sleep 1 }
 if (-not (Hidden)) { throw "Окно не спряталось в трей" }
