@@ -104,6 +104,29 @@ def test_finds_play_in_a_row_without_repeats(env):
     assert ask(http, find="nonsense").json["by"] not in (["rare"], ["new"])
 
 
+def test_one_button_mixes_both(env):
+    http, _, tube = env
+    last, seen = None, []
+    for _ in range(8):
+        r = ask(http, find="any", last=last).json
+        assert r["by"] in (["rare"], ["new"]) and r["by"] != [last]
+        last = r["by"][0]
+        seen.append(r["track"]["id"])
+        listen(http, seen[-1], by=[last])
+    assert len(set(seen)) == 8
+    for kind in ("rare", "new"):  # одно закончилось: дальше играет другое
+        rest = {t.id for t, _ in env[1].finds(kind, 365)}
+        other = "new" if kind == "rare" else "rare"
+        assert ask(http, find="any", last=other, skip=sorted(rest)).json["by"] == [other]
+
+
+def test_one_button_without_network(env):
+    http, _, tube = env
+    ask(http, find="rare")
+    tube.down = True
+    assert ask(http, find="any", last="rare").json["by"] == ["rare"]  # новинок не достать, малоизвестное уже есть
+
+
 def test_common_news_stay_out_of_usual_picks(env):
     http, store, _ = env
     ask(http, find="new")

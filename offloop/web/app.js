@@ -81,7 +81,7 @@ const upCard = () => !U.version || upLater === U.version || (U.stage === "loadin
 
 // ---------- состояние
 let S = null, cfg = {}, cur = null, nxt = null, picking = null, pickError = null, peek = false, ctx = null;
-let fest = null; // что играет подряд: праздник, малоизвестное (rare) или новинки (new)
+let fest = null; // что играет подряд: праздник или открытия (any)
 let playing = false, left = 0, sleep = "0", rec = null, fresh = [], past = [], fails = 0;
 const view = {v: "home", tab: "all", p: null, mixFrom: "find", plq: "", sort: "own", to: null, sec: "", q: "", genre: "", list: null, full: false, card: "", artist: null, from: "home", more: false, eq: false, step: -1};
 const found = {tracks: null, heard: [], lists: [], error: "", busy: false};
@@ -264,7 +264,7 @@ function queued() {
 }
 function pick(skip = [], surprise) {
   nxt = null; pickError = null; peek = cfg.open;
-  const mine = picking = api("POST", "next", {now: cur?.by?.includes("holiday") ? null : cur?.track.id ?? null, skip, surprise, holiday: fest, find: fest, lang: document.documentElement.lang}).then(r => {
+  const mine = picking = api("POST", "next", {now: cur?.by?.includes("holiday") ? null : cur?.track.id ?? null, skip, surprise, holiday: fest, find: fest, last: found2(cur?.by), lang: document.documentElement.lang}).then(r => {
     if (picking !== mine) return;
     know([r.track, ...(r.alt ? [r.alt.track] : [])]).forEach(loudness); nxt = r; if (!r.by.some(k => FIND[k] || k === "holiday")) fest = null; // праздник или открытия закончились
   }).catch(e => { if (picking === mine) pickError = e; }).finally(() => { if (picking === mine) { picking = null; render(); } });
@@ -587,8 +587,8 @@ function festCard() {
   return `<div class="wow fest ${k}"><div class="fall" aria-hidden="true">${bits}</div><div class="q">${ic(f[0])}</div><div><h2>${f[2]}</h2><p>${f[3]}</p>${fest === k ? b("nofest", "", "btn", L("Вернуть обычные песни")) : b("fest", k, "btn", ic("play", "f") + L("Включить праздник"))}</div></div>`;
 }
 function findCard() {
-  const on = FIND[fest], keys = Object.keys(FIND).map(k => b("fest", k, "btn", ic(FIND[k][0]) + FIND[k][1])).join("");
-  return `<div class="wow fest finds"><div class="q">${ic(on ? on[0] : "way")}</div><div><h2>${L("Открытия")}</h2><p>${!on ? L("То, чего ты ещё точно не слышал") : picking && !nxt ? L("Ищу для тебя, это займёт несколько секунд…") : on[2]}</p><div class="two3">${on ? b("nofest", "", "btn", L("Вернуть обычные песни")) : keys}</div></div></div>`;
+  const on = FIND[fest];
+  return `<div class="wow fest finds"><div class="q">${ic("way")}</div><div><h2>${L("Открытия")}</h2><p>${!on ? L("Малоизвестные артисты и новинки, которых ты ещё не слышал") : picking && !nxt ? L("Ищу для тебя, это займёт несколько секунд…") : on[2]}</p>${on ? b("nofest", "", "btn", L("Вернуть обычные песни")) : b("fest", "any", "btn", ic("play", "f") + L("Включить открытия"))}</div></div>`;
 }
 const kofi = (cls, text) => `<a class="${cls}" href="${KOFI}" target="_blank" rel="noreferrer" data-a="thanked">${ic("cup")}${text}</a>`;
 // Просьба о поддержке: один раз, когда приложением пользуются хотя бы две недели
@@ -692,7 +692,7 @@ function genreHead() {
 function found1() {
   if (!view.q && !view.genre) {
     const day = cfg.holidays && S.holiday;
-    return `<h2>${L("Под дело и настроение")}</h2><div class="topics">${Object.keys(TOPIC).map(k => b("mix", k, "", swirl(k) + `<b>${TOPIC[k][0]}</b>`)).join("")}${Object.keys(FIND).filter(k => k !== fest).map(k => b("fest", k, "", swirl(k) + `<b>${FIND[k][1]}</b>`)).join("")}${day && fest !== day ? b("fest", day, "", swirl("fest") + `<b>${L("Праздник")}</b>`) : ""}</div>`
+    return `<h2>${L("Под дело и настроение")}</h2><div class="topics">${Object.keys(TOPIC).map(k => b("mix", k, "", swirl(k) + `<b>${TOPIC[k][0]}</b>`)).join("")}${fest !== "any" ? b("fest", "any", "", swirl("any") + `<b>${FIND.any[1]}</b>`) : ""}${day && fest !== day ? b("fest", day, "", swirl("fest") + `<b>${L("Праздник")}</b>`) : ""}</div>`
       + `<h2>${L("Жанры")}</h2><div class="gen">${[...Object.keys(STYLE), ...shelfs.local.map(n => "local:" + n)].map((g, i) => b("genre", g, "", ring(g, i) + `<span class="el">${esc(styleName(g))}</span>`)).join("")}</div>`;
   }
   const head = view.genre ? genreHead() : "";
@@ -709,7 +709,7 @@ function found1() {
 const SWIRL = { // сколько дуг, откуда, какой длины, сколько лучей, два цвета, сдвиг по высоте
   study: [5, 150, 200, 0, "#1ee6d8", "#3f7fd0"], road: [6, 190, 160, 0, "#ffa04a", "#f2557e", -20], sport: [4, 20, 250, 6, "#ff7a78", "#ffa04a"], sleep: [2, 70, 190, 0, "#7f8cf0", "#4a57b8"],
   party: [5, 40, 230, 8, "#c04fe0", "#f2557e"], rest: [4, 120, 180, 0, "#39b59a", "#1ec6bc"], love: [4, 100, 260, 3, "#f2557e", "#a13bd6"], sad: [3, 20, 140, 0, "#4d8fd6", "#6a74a8", 14],
-  good: [5, 60, 240, 5, "#ffa04a", "#e8b340"], energy: [6, 10, 220, 7, "#f2557e", "#ffa04a"], game: [4, 45, 270, 4, "#1ec6bc", "#a13bd6"], fest: [4, 30, 240, 6, "#39b59a", "#ff7a78"], rare: [3, 200, 280, 0, "#a13bd6", "#1ec6bc"], new: [3, 330, 230, 8, "#1ee6d8", "#e8b340"]};
+  good: [5, 60, 240, 5, "#ffa04a", "#e8b340"], energy: [6, 10, 220, 7, "#f2557e", "#ffa04a"], game: [4, 45, 270, 4, "#1ec6bc", "#a13bd6"], fest: [4, 30, 240, 6, "#39b59a", "#ff7a78"], any: [3, 200, 280, 0, "#a13bd6", "#1ec6bc"]};
 const arc = (r, from, size, c = 50) => {
   const at = d => [c + r * Math.cos(d * Math.PI / 180), c + r * Math.sin(d * Math.PI / 180)].map(x => x.toFixed(1)).join(" ");
   return `M${at(from)}A${r} ${r} 0 ${size > 180 ? 1 : 0} 1 ${at(from + size)}`;
@@ -729,7 +729,7 @@ function styleName(g) {
 // обложка из четырёх песен
 const mosaic = tracks => { const four = [...new Map(tracks.filter(t => t.art).map(t => [t.art, t])).values()].slice(0, 4); return four.length < 4 ? img(tracks[0]) : `<span class="mos">${four.map(img).join("")}</span>`; };
 // ---------- миксы и полки медиатеки
-const shelfs = {mixes: Object.keys(SWIRL).filter(k => !["fest", "rare", "new"].includes(k)), artists: [], local: []}, mixing = {};
+const shelfs = {mixes: Object.keys(SWIRL).filter(k => !["fest", "any"].includes(k)), artists: [], local: []}, mixing = {};
 const loadLibrary = () => api("GET", "library").then(r => { Object.assign(shelfs, r); if (view.v === "lib" || view.v === "home") render(); }).catch(() => {});
 let localAsked = false;
 function loadStyles() {
@@ -933,7 +933,7 @@ function words() {
     bollywood: [L("Болливуд"), "#e0559a"], screen: [L("Саундтреки"), "#1ec6bc"], decades: [L("По годам"), "#c04fe0"]};
   LAND = {ukrainian: L("Украинский"), russian: L("Российский"), polish: L("Польский"), german: L("Немецкий"), french: L("Французский"), italian: L("Итальянский"), spanish: L("Испанский"), turkish: L("Турецкий")};
   WHY = {near: L("похожая"), try: L("эксперимент"), holiday: L("праздничная"), rare: L("малоизвестная"), new: L("новинка")};
-  FIND = {rare: ["gem", L("Малоизвестное"), L("Играют небольшие артисты рядом с твоим вкусом")], new: ["star", L("Новинки"), L("Играют песни, которые недавно вышли")]};
+  FIND = {any: ["way", L("Открытия"), L("Играют малоизвестные артисты и новинки вперемешку")], rare: ["gem", L("Малоизвестное")], new: ["star", L("Новинка")]}; // any включает кнопка, rare и new подписывают песни
   KIND = { // виды слушателя считает core.listener
     new: ["find", L("загадка"), L("Послушай ещё немного, и здесь появится твой портрет.")],
     explorer: ["dice", L("исследователь"), L("Чужие жанры тебя не пугают: эксперименты часто удаются.")],

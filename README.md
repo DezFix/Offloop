@@ -13,7 +13,7 @@ Streaming services tend to play the same songs in circles. Offloop does the oppo
 ## Features
 
 - **Surprise me**: one button plays a song you haven't heard. The next song stays hidden until you peek.
-- **Discoveries**: little-known artists close to your taste, or songs that came out recently.
+- **Discoveries**: little-known artists close to your taste, mixed with songs that came out recently.
 - **Holiday surprises**: a separate card for New Year, Valentine's Day and Halloween. Holiday songs don't affect your taste.
 - **Learns your taste** on your device, with occasional experiments in other genres. You choose how often. A listener card shows what it thinks of you.
 - **Mixes for the moment**: study, road, workout, sleep and more. Songs are picked to your taste, and a good mix can be saved as a playlist.

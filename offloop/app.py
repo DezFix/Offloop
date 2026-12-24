@@ -250,6 +250,20 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
         later(lambda: dig(kind))
         return Choice(track, (kind,)) if track else None
 
+    def pick_any(last: str | None, skip: frozenset[str]) -> Choice | None:
+        """Малоизвестное и новинки по очереди. Если одно кончилось или не ответило, играет другое."""
+        kinds = sorted(finds.KINDS, key=lambda k: (k == last, random.random()))
+        failed = None
+        for kind in kinds:
+            try:
+                if choice := pick_find(kind, skip):
+                    return choice
+            except Offline as e:
+                failed = failed or e
+        if failed:
+            raise failed
+        return None
+
     def warm(ids: list[str]) -> None:
         """Узнать адрес звука заранее, чтобы песня началась сразу."""
         if not background:
@@ -417,6 +431,8 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
         choice = spare = None
         if name and body.get("holiday") == name:  # праздник мог закончиться, пока приложение открыто
             choice, spare = pick_festive(name, "en" if body.get("lang") == "en" else "ru", skip), None
+        elif body.get("find") == "any":
+            choice, spare = pick_any(body.get("last"), skip), None
         elif body.get("find") in finds.KINDS:
             choice, spare = pick_find(body["find"], skip), None
         if not choice:  # обычный подбор, а ещё если праздник или открытия закончились

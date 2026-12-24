@@ -2,6 +2,10 @@
 // Перевод интерфейса. Ключ: русский текст из app.js и ответов сервера. Без перевода остаётся русский.
 // Полноту проверяет tests/test_lang.py.
 const EN = {
+  "Малоизвестные артисты и новинки, которых ты ещё не слышал": "Little-known artists and new releases you haven’t heard yet",
+  "Играют малоизвестные артисты и новинки вперемешку": "Playing little-known artists and new releases, mixed",
+  "Включить открытия": "Play discoveries",
+  "Новинка": "New release",
   "Или выбери готовое название": "Or pick a ready name",
   "Вся очередь": "Full queue",
   "Музыка, которой ты ещё не слышал": "Music you haven’t heard yet",
@@ -107,12 +111,8 @@ const EN = {
   "Под дело и настроение": "For the moment",
   "Праздник": "Holiday",
   "Открытия": "Discoveries",
-  "То, чего ты ещё точно не слышал": "Things you definitely haven't heard yet",
   "Малоизвестное": "Hidden gems",
-  "Новинки": "New releases",
   "Слушателей:": "Listeners:",
-  "Играют небольшие артисты рядом с твоим вкусом": "Playing small artists close to your taste",
-  "Играют песни, которые недавно вышли": "Playing songs that came out recently",
   "Ищу для тебя, это займёт несколько секунд…": "Looking for you, this takes a few seconds…",
   "Открытий сейчас не нашлось. Попробуй позже": "No discoveries right now. Try again later",
   "малоизвестная": "hidden gem",
