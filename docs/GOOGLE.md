@@ -1,42 +1,44 @@
-# Синхронизация с Google
+# Google sync
 
-Любимое и плейлисты становятся одинаковыми в Offloop на ПК, на телефоне и в YouTube Music. Вход не обязателен: музыка играет и без него, для звука аккаунт не используется.
+**English** · [Русский](GOOGLE.ru.md)
 
-## Подключение
+Liked songs and playlists become the same in Offloop on your PC, on your phone and in YouTube Music. Signing in is optional: music plays without it, and the account is not used for audio.
 
-Ключ у каждого свой. Общий ключ в открытом коде нельзя спрятать, а его дневной лимит делили бы все пользователи.
+## Connecting
 
-1. Создай проект в [Google Cloud](https://console.cloud.google.com/projectcreate). Карта не нужна.
-2. Включи в нём [YouTube Data API v3](https://console.cloud.google.com/apis/library/youtube.googleapis.com).
-3. В [Google Auth Platform](https://console.cloud.google.com/auth/overview) впиши название и почту, тип External. Затем в Audience нажми **Publish app**: в режиме Testing вход пропадает через 7 дней.
-4. В [Clients](https://console.cloud.google.com/auth/clients) создай ключ типа **TVs and Limited Input devices**.
-5. В Offloop открой «Настройки» → «Google», впиши Client ID и Client secret, затем введи показанный код на google.com/device.
-6. Телефон: на ПК нажми «Подключить телефон», на телефоне в «Настройки» → «Google» нажми «Сканировать QR-код». Без камеры можно вписать тот же ключ и войти ещё раз.
+Everyone uses their own key. A shared key cannot be hidden in open source code, and all users would share its daily limit.
 
-Google предупредит, что приложение не проверено. Это ожидаемо: проверку проходят общие приложения, а это твой личный ключ.
+1. Create a project in [Google Cloud](https://console.cloud.google.com/projectcreate). No bank card is needed.
+2. Turn on [YouTube Data API v3](https://console.cloud.google.com/apis/library/youtube.googleapis.com) in it.
+3. In [Google Auth Platform](https://console.cloud.google.com/auth/overview) enter a name and email, type External. Then press **Publish app** in Audience: in Testing mode the sign-in is lost after 7 days.
+4. In [Clients](https://console.cloud.google.com/auth/clients) create a key of the type **TVs and Limited Input devices**.
+5. In Offloop open **Settings → Google**, enter the Client ID and Client secret, then enter the code you see at google.com/device.
+6. Phone: press **Connect a phone** on the PC, then **Scan QR code** in **Settings → Google** on the phone. Without a camera you can enter the same key and sign in again.
 
-Ошибка 403 access_denied при входе означает, что проект ещё в режиме Testing: в Audience нажми **Publish app**.
+Google will warn you that the app is not verified. This is expected: verification is for public apps, and this is your personal key.
 
-## QR-код
+The error `403 access_denied` at sign-in means that the project is still in Testing mode: press **Publish app** in Audience.
 
-В коде лежат Client ID, Client secret и вход (refresh token), поэтому общая сеть не нужна. Кто прочитает код, получит доступ к YouTube: он появляется только по кнопке и прячется через две минуты. Вход у устройств общий: отключение Google на ПК отключит и телефон, отключение на телефоне ПК не затронет.
+## QR code
 
-## Как сверяется
+The code contains the Client ID, Client secret and sign-in (refresh token), so the devices do not need a common network. Anyone who reads the code gets access to YouTube: it appears only when you press the button and hides after two minutes. The devices share one sign-in: disconnecting Google on the PC also disconnects the phone, disconnecting on the phone does not affect the PC.
 
-- Через 15 секунд после изменения и каждые 15 минут, пока Offloop открыт.
-- В первый раз списки складываются, ничего не удаляется. Плейлисты с одинаковым названием объединяются.
-- Потом добавленное и убранное переносится в обе стороны.
-- Если разом исчезло больше 20 песен и это больше половины списка, Offloop сначала спросит.
-- Удалил плейлист с одной стороны: на другой он останется, сверка для него выключится.
-- Новые плейлисты создаются в YouTube закрытыми.
-- Из понравившихся берутся только видео категории «Музыка». Плейлисты, где музыки меньше половины, выключены, их можно включить вручную.
-- В плейлистах Offloop остаётся только музыка: рубрика «Музыка» или канал « - Topic». Обычные видео убираются только из Offloop, в YouTube они остаются. Песни, добавленные в самом Offloop, не убираются.
-- Порядок песен не сверяется.
+## How syncing works
 
-## Ограничения
+- It runs 15 seconds after a change and every 15 minutes while Offloop is open.
+- The first time, the lists are added together and nothing is deleted. Playlists with the same name are merged.
+- After that, added and removed songs are carried over in both directions.
+- If more than 20 songs disappear at once and this is more than half of the list, Offloop asks first.
+- If you delete a playlist on one side, it stays on the other, and syncing is turned off for it.
+- New playlists are created as private in YouTube.
+- Only videos from the Music category are taken from liked videos. Playlists where less than half is music are off, you can turn them on by hand.
+- Only music stays in Offloop playlists: the Music category or a " - Topic" channel. Ordinary videos are removed only from Offloop and stay in YouTube. Songs added in Offloop itself are not removed.
+- The order of songs is not synced.
 
-- Google даёт 10 000 единиц в день, одно изменение стоит 50. Выходит около 200 изменений в день, остальное переносится завтра.
-- Ключ и вход лежат в `offloop.db` без шифрования, как и остальные данные. В файл настроек они не попадают. «Отключить Google» отзывает вход и стирает его.
-- Доступ называется «управление аккаунтом YouTube»: более узкого, который позволяет менять плейлисты и лайки, у Google нет.
+## Limitations
 
-Код: `offloop/google.py`, проверки: `tests/test_google.py`.
+- Google gives 10,000 units a day, and one change costs 50. This is about 200 changes a day, the rest is carried over tomorrow.
+- The key and sign-in are kept in `offloop.db` without encryption, like the other data. They do not get into the settings file. **Disconnect Google** revokes the sign-in and erases it.
+- The access is called "manage your YouTube account": Google has no narrower one that allows changing playlists and likes.
+
+Code: `offloop/google.py`, tests: `tests/test_google.py`.
