@@ -24,15 +24,16 @@ from .settings import clean, defaults
 from .tray import clean_menu
 from .update import Updater
 from .window import ACTIONS, Desktop
-from .youtube import GENRES, HOLIDAY, STYLES, THEMES, Gone, Offline, YouTube
+from .youtube import GENRES, HOLIDAY, STYLES, THEMES, WORLDS, Gone, Offline, YouTube
 
 log = logging.getLogger("offloop")
 LOCAL = {"127.0.0.1", "localhost"}
+HIDDEN = ("ukrainian",)  # местные разделы, которых не должно быть среди жанров
 FRESH = {"rare": 365, "new": 45}  # сколько дней находка считается открытием
 MIX = 30  # песен в миксе на тему
 FEW = 6  # открытий осталось мало: пора искать ещё
 ENOUGH = 40  # столько песен хватает для хорошего выбора
-REASONS = ("near", "try", "holiday", *finds.KINDS)  # почему выбрана песня
+REASONS = ("near", "try", "holiday", *WORLDS, *finds.KINDS)  # почему выбрана песня. С "holiday" песня не влияет на вкус
 
 
 def error(code: int, name: str, text: str):
@@ -158,6 +159,9 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
             if sum(t.genre == genre and t.id not in tired for t in store.pool(s["off"])) < ENOUGH * 4:
                 fetch([genre])
 
+    def local_styles() -> dict[str, str]:
+        return {n: g for n, g in youtube.local_styles().items() if not n.lower().startswith(HIDDEN)}
+
     def holiday() -> str | None:
         return current(today()) if settings()["holidays"] else None
 
@@ -177,6 +181,16 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
                 raise
         track = choose_festive(store.holiday(name), store.heard_since(started(name, today())), skip)
         return Choice(track, ("holiday",)) if track else None
+
+    def pick_world(name: str, lang: str, skip: frozenset[str]) -> Choice | None:
+        """Музыка из игр или из кино. Повторы начнутся, только когда прозвучит всё."""
+        try:
+            stock_up(name, lang)
+        except Offline:
+            if not store.holiday(name):
+                raise
+        track = choose_festive(store.holiday(name), store.heard_since(0), skip)
+        return Choice(track, ("holiday", name)) if track else None
 
     # ---------- открытия: малоизвестное и новинки
     def many(work, items) -> list:
@@ -388,6 +402,8 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
                 stock_up(name, lang)
             for kind in finds.KINDS if store.heard() else ():  # на первом запуске важнее первая песня
                 dig(kind)
+            for world in WORLDS if store.heard() else ():
+                stock_up(world, lang)
 
         later(ahead)
         links = store.links([t.id for t, _, _ in history.rated])
@@ -427,6 +443,8 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
         choice = spare = None
         if name and body.get("holiday") == name:  # праздник мог закончиться, пока приложение открыто
             choice, spare = pick_festive(name, "en" if body.get("lang") == "en" else "ru", skip), None
+        elif body.get("find") in WORLDS:
+            choice, spare = pick_world(body["find"], "en" if body.get("lang") == "en" else "ru", skip), None
         elif body.get("find") == "any":
             choice, spare = pick_any(body.get("last"), skip), None
         elif body.get("find") in finds.KINDS:
@@ -454,7 +472,7 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
         if style in STYLES:
             sections, genre = STYLES[style]
         elif style.startswith("local:"):  # раздел страны слушателя
-            local = youtube.local_styles().get(style[6:])
+            local = local_styles().get(style[6:])
             if local:
                 sections, genre = (style[6:],), local
         tracks, lists = [], []
@@ -485,7 +503,7 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
     @app.get("/api/styles")
     def styles():
         """Жанры страны слушателя: их знает только YouTube Music."""
-        return jsonify(local=list(youtube.local_styles()))
+        return jsonify(local=list(local_styles()))
 
     @app.get("/api/library")
     def library():

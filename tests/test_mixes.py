@@ -15,7 +15,7 @@ from test_youtube import HEAD, card, raw
 class Api:
     """В каждом разделе три плейлиста, один новогодний. У каждого раздела свои песни."""
 
-    names = ["Commute", "Focus", "Rock", "Metal", "Ukrainian rock", "Ukrainian folklore"]
+    names = ["Commute", "Focus", "Rock", "Metal", "Ukrainian rock", "Polish rock", "Ukrainian folklore"]
     down = False
     asked = 0
 
@@ -110,11 +110,12 @@ def test_mix_becomes_a_playlist(env):
 
 def test_styles_are_narrower_than_genres(env):
     http, _, _, _ = env
-    assert http.get("/api/styles").json == {"local": ["Ukrainian rock"]}
+    assert http.get("/api/styles").json == {"local": ["Polish rock"]}  # украинские среди жанров не показываем
     metal = http.get("/api/search?style=metal").json
     assert metal["lists"][0]["title"] == "Metal A" and metal["tracks"][0]["genre"] == "rock"
-    local = http.get("/api/search?style=local:Ukrainian rock").json
-    assert local["lists"][0]["title"] == "Ukrainian rock A" and local["tracks"][0]["genre"] == "rock"
+    local = http.get("/api/search?style=local:Polish rock").json
+    assert local["lists"][0]["title"] == "Polish rock A" and local["tracks"][0]["genre"] == "rock"
+    assert http.get("/api/search?style=local:Ukrainian rock").json["lists"] == []
     assert http.get("/api/search?style=local:Nonsense").json == {"lists": [], "tracks": [], "heard": []}
 
 
@@ -137,6 +138,6 @@ def test_every_theme_and_style_has_a_name():
 
     js = (Path(__file__).parent.parent / "offloop/web/app.js").read_text(encoding="utf-8")
     topic, style = js.split("  TOPIC = {")[1].split("};")[0], js.split("  STYLE = {")[1].split("};")[0]
-    swirl = js.split("const SWIRL = {")[1].split("};")[0]
-    assert all(f"{t}: [" in topic and f"{t}: [" in swirl for t in THEMES)
-    assert all(f"{s}: [" in style for s in STYLES)
+    art = (Path(__file__).parent.parent / "offloop/web/art.js").read_text(encoding="utf-8")
+    assert all(f"{t}: [" in topic and f'"m-{t}": ' in art for t in THEMES)
+    assert all(f"{s}: [" in style and f'"g-{s}": ' in art for s in STYLES)

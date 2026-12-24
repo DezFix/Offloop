@@ -64,6 +64,17 @@ HOLIDAY = {
     "spooky": ({"ru": ("песни на хэллоуин",), "en": ("Halloween party", "Halloween hits", "Halloween classics")},
                re.compile(r"хэллоуин|хеллоуин|halloween|spooky", re.I)),
 }
+# музыка из игр и кино: ищется так же, но доступна весь год
+WORLDS = {
+    "game": ({"ru": ("саундтреки из видеоигр", "музыка из компьютерных игр"),
+              "en": ("best video game soundtracks", "video game music", "songs from video games", "retro video game music", "indie game soundtracks")},
+             re.compile(r"из (компьютерных |видео ?)?игр|\b(video ?|indie |horror |retro )games?\b.*(music|soundtrack|ost|theme|song)|\bgames? (soundtrack|ost|theme)", re.I)),
+    "screen": ({"ru": ("музыка из фильмов", "песни из фильмов", "музыка из сериалов"),
+                "en": ("movie soundtracks", "best film scores", "iconic movie songs", "TV show theme songs", "best soundtracks of TV series")},
+               re.compile(r"(из|к) ([\w-]+ ){0,3}(кино|фильм|сериал)|\b(movies?|films?|tv)\b.*(soundtrack|score|theme|song)", re.I)),
+}
+# музыка для игры, а не из игр, а также перепевки и подборки не о том
+NOT_WORLD = re.compile(r"для (игр|комфорт)|gaming|study|studying|quiz|worst|\bfan\b|covers?\b|copyright|престол|индийск|childhood|concert", re.I)
 UNFIT = re.compile(r"детск|для детей|\bkids?\b|children|toddler|nursery|караоке|karaoke|bollywood|hindi|tamil|telugu|punjabi", re.I)
 # песни и официальные клипы: в плейлистах YouTube часто стоит клип, берём из него только звук
 MUSIC = {"MUSIC_VIDEO_TYPE_ATV", "MUSIC_VIDEO_TYPE_OMV"}
@@ -299,8 +310,9 @@ class YouTube:
         return list({t["id"]: t for part in good for t in part}.values())
 
     def holiday(self, name: str, lang: str = "ru") -> dict[str, tuple[dict, int]]:
-        """Песни праздника и в скольких подборках каждая встретилась. По-русски ищем и русские, и зарубежные."""
-        words, fits = HOLIDAY[name]
+        """Песни праздника, игр или кино и в скольких подборках каждая встретилась. По-русски ищем и русские, и зарубежные."""
+        words, fits = (HOLIDAY | WORLDS)[name]
+        wrong = [NOT_WORLD, *(f for _, f in HOLIDAY.values())] if name in WORLDS else []
         asks = [*(words["ru"] if lang == "ru" else ()), *words["en"]]
 
         def quiet(work, *args):
@@ -311,7 +323,7 @@ class YouTube:
 
         def find(text):
             found = self._ask(lambda api: api.search(text, filter="playlists", limit=20))
-            good = [p for p in found if fits.search(p.get("title") or "") and not UNFIT.search(p["title"])]
+            good = [p for p in found if fits.search(p.get("title") or "") and not any(x.search(p["title"]) for x in (UNFIT, *wrong))]
             return [p["browseId"].removeprefix("VL") for p in good if p.get("browseId")][:5]
 
         with ThreadPoolExecutor(6) as pool:

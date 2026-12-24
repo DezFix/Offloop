@@ -7,7 +7,7 @@ from offloop.app import create_app
 from offloop.core import Track
 from offloop.db import Store
 from offloop.holidays import choose, current, started
-from offloop.youtube import parse
+from offloop.youtube import NOT_WORLD, UNFIT, WORLDS, parse
 from test_app import HEAD, Facts, Tube, ask, listen, raw
 
 
@@ -83,6 +83,40 @@ def test_love_songs_remain_ordinary_songs(env):
     day[0] = date(2027, 2, 10)
     assert ask(http, holiday="love").json["by"] == ["holiday"]
     assert any(t.title.startswith("Snow") for t in store.pool())
+
+
+@pytest.mark.parametrize("world", ["game", "screen"])
+def test_games_and_films_play_all_year_and_stay_apart(env, world):
+    http, store, tube, day = env
+    day[0] = date(2027, 6, 1)
+    seen = []
+    for _ in range(12):
+        r = ask(http, find=world).json
+        assert r["by"] == ["holiday", world] and r["track"]["title"].startswith("Snow")
+        seen.append(r["track"]["id"])
+        listen(http, seen[-1], by=r["by"])
+    assert len(set(seen)) == 12 and tube.asked == 1
+    assert http.get("/api/state").json["history"][0]["by"] == ["holiday", world]
+    assert store.for_algorithm([]).rated == [] and store.favourites(3) == []
+    assert not any(t.title.startswith("Snow") for t in store.pool())
+    http.put(f"/api/marks/like/{seen[0]}", headers=HEAD)  # понравилось: теперь это обычная песня
+    assert seen[0] in {t.id for t in store.pool()}
+    tube.down = True
+    assert ask(http, find=world).json["by"] == ["holiday", world]  # из запаса
+
+
+def test_playlists_of_games_and_films_are_told_apart():
+    def fits(world, title):
+        return bool(WORLDS[world][1].search(title)) and not any(x.search(title) for x in (NOT_WORLD, UNFIT))
+
+    for title in ("My TOP 150 - Video Game Soundtracks", "Саундтреки из компьютерных игр", "Любимые саундтреки из видеоигр", "Retro Game Music"):
+        assert fits("game", title), title
+    for title in ("Музыка для игры или для чила :)", "Cozy Gaming Music 2026", "игра престолов музыка", "Video Game Music Piano Covers", "ROBLOX Music"):
+        assert not fits("game", title), title
+    for title in ("Best Movie Soundtracks", "TV Show Theme Songs", "Самые лучшие саундтреки и песни из фильмов", "Музыка из сериалов"):
+        assert fits("screen", title), title
+    for title in ("Песни из индийских фильмов", "Best movie soundtracks for studying", "Kid Show Theme Songs"):
+        assert not fits("screen", title), title
 
 
 def test_season_over_or_offline(env):

@@ -74,11 +74,11 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radiu
 .clr{margin-right:-12px} .find input:placeholder-shown~.clr{display:none}
 .gen{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
 .gen button{display:flex;align-items:center;gap:10px;min-width:0;height:48px;border-radius:8px;padding:0 12px;background:var(--card);font-weight:500} .gen button:hover{background:var(--hover)}
-.ring{width:22px;height:22px;flex:none;fill:none;stroke-width:2.2;stroke-linecap:round;transition:transform .5s cubic-bezier(.2,.8,.2,1)} .gen button:hover .ring{transform:rotate(60deg)}
+.ring{width:30px;height:30px;flex:none;transition:transform .5s cubic-bezier(.2,.8,.2,1)} .gen button:hover .ring{transform:rotate(60deg)}
 /* темы: рисунок из дуг справа внизу, название сверху */
 .topics{display:grid;grid-template-columns:repeat(auto-fill,minmax(clamp(150px,13vw,240px),1fr));gap:12px} .topics button{position:relative;aspect-ratio:1.3;border-radius:12px;overflow:hidden;background:var(--card)} .topics button:hover{background:var(--hover)}
-.topics b{position:absolute;left:14px;right:10px;top:11px;font-size:16px;font-weight:600;line-height:1.2} .topics .sw1{position:absolute;right:-10%;bottom:-25%;width:74%;height:auto}
-.sw1{fill:none;stroke-width:3.2;stroke-linecap:round;transition:transform .6s cubic-bezier(.2,.8,.2,1)} button:hover>.sw1,.cv:hover .sw1{transform:rotate(-16deg)}
+.topics b{position:absolute;left:14px;right:10px;top:11px;font-size:16px;font-weight:600;line-height:1.2} .topics .sw1{position:absolute;right:-5%;bottom:-17%;width:60%;height:auto}
+[data-theme=light] :is(.sw1,.gen .ring){filter:brightness(.8) saturate(1.25)} .sw1{transition:transform .6s cubic-bezier(.2,.8,.2,1)} button:hover>.sw1,.cv:hover .sw1{transform:rotate(-16deg)}
 .swirl{display:grid;place-items:center;aspect-ratio:1;border-radius:8px;background:var(--card);overflow:hidden} .swirl .sw1{width:84%;display:block} .cv .swirl{margin-bottom:8px} .hero .swirl{width:132px;flex:none}
 .mos{display:grid;grid-template-columns:1fr 1fr;aspect-ratio:1;border-radius:6px;overflow:hidden} .mos img,.cv .mos img{border-radius:0;margin:0} .cv .mos{margin-bottom:8px} .cv:hover .mos img{transform:none}
 .pc .shelf.six{grid-template-columns:repeat(6,minmax(0,1fr))} .six{align-items:start} .six .el.m{white-space:normal}
@@ -127,13 +127,20 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radiu
 .picks{display:grid;gap:4px;max-height:min(320px,42dvh);overflow:auto;margin:16px -8px 0;scrollbar-color:var(--line) transparent} .pk{display:flex;align-items:center;gap:12px;width:100%;padding:7px 8px;border-radius:10px} .pk:hover{background:var(--card)} .pk>img,.pk>.mos,.pk>.noart{width:48px;flex:none} .pk>span:nth-child(2){flex:1;min-width:0}
 .tick{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;flex:none;border:1px solid var(--edge);color:var(--mute)} .tick .i{width:18px;height:18px} .pk[aria-pressed=true] .tick{background:var(--grad);border-color:transparent;color:var(--ink)}
 .top3{display:flex;gap:16px} .top3 .q{width:48px;height:48px;border-radius:50%} .top3>div{flex:1;min-width:0}
+/* музыка из игр и кино */
+.worlds{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px} .world{margin:0;padding:16px;gap:14px} .world .q{width:64px;flex:none} .world>div:last-child{min-width:0} .world h2{font-size:18px} .world .btn{height:40px;padding:0 13px;font-size:14px} .world .btn .i{display:none}
+.world.game{background:linear-gradient(120deg,#0a3239,#2b1a5c)} .world.screen{background:linear-gradient(120deg,#481a2a,#4a2a0e)}
+.phone .world{flex-direction:column;align-items:flex-start;padding:14px;gap:12px} .phone .world .q{width:52px} .phone .world h2{font-size:16px} .phone .world>div:last-child{display:flex;flex-direction:column;align-items:flex-start;flex:1;width:100%} .phone .world p{font-size:13px;margin-bottom:auto}
+/* картинки карточек */
+img.sw1,img.ring{background:none;border-radius:0} .worlds .world{margin:0}
+.wow .q.art,.duo .fest .q.art,.duo .fest:not(:only-child) .q.art,.world .q.art{background:none;width:92px;flex:none} .phone .duo .fest .q.art{width:84px} .phone .world .q.art{width:84px;margin:-4px 0 -4px -6px} .q.art img{width:100%;height:100%;display:block;background:none;border-radius:0;transition:transform .5s cubic-bezier(.2,.8,.2,1)} .wow:hover .q.art img{transform:rotate(-8deg) scale(1.05)}
 /* обновление */
 .upd{text-align:center} .upd .mark{width:84px;display:block;margin:4px auto 14px} .upd h2{font-size:21px} .upd .upt{margin-top:12px} .upd .ft{justify-content:center}
 /* правая колонка */
 .nm .row{display:flex;align-items:center} .nm .row>div{flex:1;min-width:0} .nm .ib{width:38px;height:38px} .who3{max-width:100%} .who3:hover{color:var(--text);text-decoration:underline;text-underline-offset:3px} .up4 .tr{margin:0 -6px} .up4 .tr:hover{background:var(--hover)} .up4 .tr>button:first-child{padding:6px} .up4 p{margin-bottom:6px}
 /* главная и жанр */
 .line1 .faces{grid-template-rows:auto;grid-auto-rows:0;row-gap:0;overflow:hidden} button.bigc{width:100%} button.bigc .np{pointer-events:none} .hd2 .chip{padding:0 13px;height:34px;letter-spacing:0;font-weight:500;align-self:center} .hd2 .chip .i{width:14px;height:14px}
-.plh.gh{background:linear-gradient(115deg,color-mix(in srgb,var(--c) 58%,#12131c),color-mix(in srgb,var(--c) 22%,#12131c))} .gh>.ring{position:absolute;right:-30px;top:-34px;width:230px;height:230px;opacity:.35;stroke-width:1.4;z-index:-1} .near2{align-items:center;margin-top:14px} .near2 .m{margin-right:4px}
+.plh.gh{background:linear-gradient(115deg,color-mix(in srgb,var(--c) 58%,#12131c),color-mix(in srgb,var(--c) 22%,#12131c))} .gh>.ring{position:absolute;right:-30px;top:-34px;width:230px;height:230px;opacity:.45;z-index:-1} .near2{align-items:center;margin-top:14px} .near2 .m{margin-right:4px}
 /* артист */
 .who2>img,.who2>.noart{border-radius:50%} .acol{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto 1fr;gap:0 24px} .acol>.pop{grid-row:1/3} .acol.solo{grid-template-columns:minmax(0,1fr)}
 ol:not(.steps){margin:0;padding:0;list-style:none} .pop{counter-reset:n} .pop li{counter-increment:n} .pop li::before{content:counter(n);width:22px;flex:none;text-align:right;color:var(--mute);font-size:13px;font-variant-numeric:tabular-nums} .pop>.chip{margin-top:10px}
@@ -250,10 +257,10 @@ button{transition:background-color .18s,color .18s,border-color .18s,opacity .18
 
 /* Праздники */
 .fest{position:relative;overflow:hidden;isolation:isolate;margin-top:12px;color:#fff} .fest .q{background:rgb(255 255 255/.16);color:#fff} .fest .btn{background:#fff;color:#1d1828}
-.newyear{background:linear-gradient(120deg,#0e4a43,#14365f)} .love{background:linear-gradient(120deg,#8e2150,#5b2374)} .spooky{background:linear-gradient(120deg,#8f3d0c,#36195a)}
+.newyear{background:linear-gradient(120deg,#0a332f,#102747)} .love{background:linear-gradient(120deg,#8e2150,#5b2374)} .spooky{background:linear-gradient(120deg,#8f3d0c,#36195a)}
 .fall{position:absolute;inset:0;z-index:-1;pointer-events:none} .fall i{position:absolute;left:var(--x);top:-24px;font:calc(20px*var(--z))/1 system-ui;opacity:calc(.55*var(--z));animation:fall var(--t) linear var(--d) infinite}
 .love .fall i{top:auto;bottom:-24px;animation-direction:normal;animation-name:float} .calm .fall{display:none}
-.finds{background:linear-gradient(120deg,#4a1f78,#15506b)} .duo{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:12px;margin-top:12px} .duo .fest{margin:0} .duo .fest:not(:only-child),.phone .duo .fest{padding:16px;gap:14px} .duo .fest:not(:only-child) .q,.phone .duo .fest .q{width:64px;flex:none} .duo .fest:not(:only-child) h2,.phone .duo .fest h2{font-size:18px} .duo .fest:not(:only-child) .btn,.phone .duo .fest .btn{height:40px;padding:0 13px;font-size:14px} .duo .fest:not(:only-child) .btn .i,.phone .duo .fest .btn .i{display:none} .finds .btn{gap:8px} .finds .btn .i{width:18px;height:18px}
+.finds{background:linear-gradient(120deg,#2b1450,#0e3446)} .duo{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:12px;margin-top:12px} .duo .fest{margin:0} .duo .fest:not(:only-child),.phone .duo .fest{padding:16px;gap:14px} .duo .fest:not(:only-child) .q,.phone .duo .fest .q{width:64px;flex:none} .duo .fest:not(:only-child) h2,.phone .duo .fest h2{font-size:18px} .duo .fest:not(:only-child) .btn,.phone .duo .fest .btn{height:40px;padding:0 13px;font-size:14px} .duo .fest:not(:only-child) .btn .i,.phone .duo .fest .btn .i{display:none} .finds .btn{gap:8px} .finds .btn .i{width:18px;height:18px}
 @keyframes fall{to{transform:translate(26px,260px) rotate(200deg)}} @keyframes float{to{transform:translate(-14px,-260px)}}
 
 /* Приветствие */

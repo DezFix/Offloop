@@ -51,6 +51,10 @@ OURS = "id LIKE 'yt:%'"  # песни убранных источников ос
 SEASONAL = "(SELECT track FROM holiday WHERE name IN ({}))".format(",".join(f"'{n}'" for n in ONLY_THEN))
 # общие новинки не подбирались под вкус: в обычный подбор они попадают, только если уже понравились
 FOREIGN = "(SELECT track FROM find WHERE near=0 AND track NOT IN (SELECT track FROM play WHERE value>0))"
+# музыка из игр и кино тоже: в обычный подбор идёт только та, что нашлась и по вкусу или уже понравилась
+WORLDLY = ("(SELECT h.track FROM holiday h JOIN track w ON w.id=h.track WHERE h.name IN ('game','screen') AND w.genre IS NULL "
+           "AND h.track NOT IN (SELECT track FROM near) AND h.track NOT IN (SELECT track FROM mark WHERE kind='like') "
+           "AND h.track NOT IN (SELECT track FROM play WHERE value>0 AND by NOT LIKE '%holiday%'))")
 
 TRACK_FIELDS = "id title artist artist_id mood genre duration art link".split()
 CORE_FIELDS = "id title artist artist_id mood genre".split()
@@ -239,7 +243,7 @@ class Store:
         rows = self.db.execute(
             f"SELECT * FROM track WHERE broken=0 AND {OURS} AND id NOT IN (SELECT track FROM mark WHERE kind='ban') "
             "AND (duration BETWEEN 60 AND 720 OR id IN (SELECT track FROM mark WHERE kind='like')) "  # вступления с альбомов сами не включаются
-            f"AND id NOT IN {SEASONAL} AND id NOT IN {FOREIGN} AND (genre IS NULL OR genre NOT IN ({marks}))",
+            f"AND id NOT IN {SEASONAL} AND id NOT IN {FOREIGN} AND id NOT IN {WORLDLY} AND (genre IS NULL OR genre NOT IN ({marks}))",
             tuple(genres_off),
         )
         return [to_track(r) for r in rows]

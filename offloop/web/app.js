@@ -94,7 +94,7 @@ const upCard = () => !U.version ? "" : `<div class="ask"><div><b>${L("Вышла
 
 // ---------- состояние
 let S = null, cfg = {}, cur = null, nxt = null, picking = null, pickError = null, peek = false, ctx = null;
-let fest = null; // что играет подряд: праздник или открытия (any)
+let fest = null; // что играет подряд: праздник, открытия (any), музыка из игр (game) или кино (screen)
 let playing = false, left = 0, sleep = "0", rec = null, fresh = [], past = [], fails = 0;
 const view = {v: "home", tab: "all", p: null, mixFrom: "find", plq: "", sort: "own", to: null, sec: "", q: "", genre: "", list: null, full: false, card: "", artist: null, from: "home", more: false, eq: false, step: -1};
 const found = {tracks: null, heard: [], lists: [], error: "", busy: false};
@@ -351,7 +351,7 @@ if (navigator.mediaSession) for (const [k, f] of Object.entries({play: toggle, p
   navigator.mediaSession.setActionHandler(k, d => { f(d); render(); });
 
 // ---------- кирпичики интерфейса
-const I = {moon: '<path d="M19.500 14.500A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10z"/>', grip: '<path d="M5 9h14M5 15h14"/>', gem: '<path d="M7.500 5h9L20.500 10 12 19.500 3.500 10zM3.500 10h17M9.500 10l2.500 9.500 2.500-9.500"/>', star: '<path d="M11 5l1.900 5.100L18 12l-5.100 1.900L11 19l-1.900-5.100L4 12l5.100-1.900zM18.500 3.500v4M16.500 5.500h4"/>', way: '<circle cx="12" cy="12" r="8.500"/><path d="M15.500 8.500l-2 5-5 2 2-5z"/>', dots: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>', ok: '<path d="M5 12.500l4.500 4.500L19 7.500"/>', mix: '<path d="M4 7h3.500l9 10H20M4 17h3.500l2.500-2.800M14 9.600L16.500 7H20M17.500 4.500L20 7l-2.500 2.500M17.500 14.500L20 17l-2.500 2.500"/>', pen: '<path d="M5 19l1-4L16.500 4.500l3 3L9 18z"/>', after: '<path d="M4 6h10M4 11h10M4 16h6M15 13.500v6l5-3z"/>', man: '<circle cx="12" cy="8" r="3.500"/><path d="M5.500 20c.6-4 3-6 6.500-6s5.900 2 6.500 6"/>', bin: '<path d="M5 7h14M10 7V4.500h4V7M7 7l1 12.500h8L17 7"/>', tree: '<path d="M12 3l4.500 5.500h-2.500l4 5h-3l3.500 4.500h-13L9 13.500H6l4-5H7.500zM12 18v3"/>', wmin: '<path d="M5 12h14"/>', wmax: '<path d="M6 6h12v12H6z"/>', wback: '<path d="M5 9h10v10H5zM9 9V5h10v10h-4"/>', wclose: '<path d="M6 6l12 12M18 6 6 18"/>', scan: '<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M9 9h6v6H9z"/>', cup: '<path d="M4 9h12v6a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4zM16 10.500h1.500a2.500 2.500 0 0 1 0 5H16M8 3v2.500M12 3v2.500"/>', love: '<path d="M12 20S4 15 4 9.200A4.200 4.200 0 0 1 12 7a4.200 4.200 0 0 1 8 2.200C20 15 12 20 12 20z"/>', pumpkin: '<path d="M12 7C8 4.500 3.500 8 3.500 13S8 21 12 19.500C16 21 20.500 18 20.500 13S16 4.500 12 7zM12 7c0-2 .8-3.200 2.500-4"/><path d="M7.500 11.500l2.500 1.500M16.500 11.500L14 13M8 16l2 .8 2-.8 2 .8 2-.8"/>', eq: '<path d="M6 4v8M6 17v3M12 4v2M12 11v9M18 4v9M18 18v2"/><circle cx="6" cy="14.500" r="2.200"/><circle cx="12" cy="8.500" r="2.200"/><circle cx="18" cy="15.500" r="2.200"/>', home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>', find: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.500 4.500"/>', lib: '<path d="M5 4v16M10 4v16M15 4.500l4 15"/>', set: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>', heart: '<path d="M12 20S4 15 4 9.200A4.200 4.200 0 0 1 12 7a4.200 4.200 0 0 1 8 2.200C20 15 12 20 12 20z"/>', play: '<path d="M8 5l11 7-11 7z"/>', pause: '<path d="M8 6v12M16 6v12" stroke-width="4"/>', next: '<path d="M6 6l9 6-9 6zM18 6v12"/>', prev: '<path d="M18 6l-9 6 9 6zM6 6v12"/>', no: '<circle cx="12" cy="12" r="8"/><path d="M6.500 6.500l11 11"/>', down: '<path d="M6 9l6 6 6-6"/>', plus: '<path d="M12 5v14M5 12h14"/>', look: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>', kbd: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/>', box: '<path d="M4 8h16v12H4zM3 4h18v4H3zM10 12h4"/>', info: '<circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 8h.01"/>', vol: '<path d="M4 10v4h4l5 4V6L8 10zM17 9a4 4 0 0 1 0 6"/>', sync: '<path d="M4 11a8 8 0 0 1 14-4l2 2M20 4v5h-5M20 13a8 8 0 0 1-14 4l-2-2M4 20v-5h5"/>', dice: '<rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M8.500 8.500h.01M15.500 8.500h.01M12 12h.01M8.500 15.500h.01M15.500 15.500h.01" stroke-width="2.800"/>'};
+const I = {pad: '<path d="M7.500 7.500h9a5 5 0 0 1 4.900 4l.8 4a2.600 2.600 0 0 1-4.600 2.100L15.500 15h-7l-2.100 2.600A2.600 2.600 0 0 1 1.800 15.500l.8-4a5 5 0 0 1 4.900-4zM8 10v3M6.500 11.500h3M15 10.500h.01M17 12.500h.01"/>', film: '<path d="M4 10.500h16v8.500H4zM4 10.500l-.6-3L18.800 4.500l.6 3zM8 6.700l1.800 2.700M13 5.700l1.800 2.700"/>', moon: '<path d="M19.500 14.500A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10z"/>', grip: '<path d="M5 9h14M5 15h14"/>', gem: '<path d="M7.500 5h9L20.500 10 12 19.500 3.500 10zM3.500 10h17M9.500 10l2.500 9.500 2.500-9.500"/>', star: '<path d="M11 5l1.900 5.100L18 12l-5.100 1.900L11 19l-1.900-5.100L4 12l5.100-1.900zM18.500 3.500v4M16.500 5.500h4"/>', way: '<circle cx="12" cy="12" r="8.500"/><path d="M15.500 8.500l-2 5-5 2 2-5z"/>', dots: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>', ok: '<path d="M5 12.500l4.500 4.500L19 7.500"/>', mix: '<path d="M4 7h3.500l9 10H20M4 17h3.500l2.500-2.800M14 9.600L16.500 7H20M17.500 4.500L20 7l-2.500 2.500M17.500 14.500L20 17l-2.500 2.500"/>', pen: '<path d="M5 19l1-4L16.500 4.500l3 3L9 18z"/>', after: '<path d="M4 6h10M4 11h10M4 16h6M15 13.500v6l5-3z"/>', man: '<circle cx="12" cy="8" r="3.500"/><path d="M5.500 20c.6-4 3-6 6.500-6s5.900 2 6.500 6"/>', bin: '<path d="M5 7h14M10 7V4.500h4V7M7 7l1 12.500h8L17 7"/>', tree: '<path d="M12 3l4.500 5.500h-2.500l4 5h-3l3.500 4.500h-13L9 13.500H6l4-5H7.500zM12 18v3"/>', wmin: '<path d="M5 12h14"/>', wmax: '<path d="M6 6h12v12H6z"/>', wback: '<path d="M5 9h10v10H5zM9 9V5h10v10h-4"/>', wclose: '<path d="M6 6l12 12M18 6 6 18"/>', scan: '<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M9 9h6v6H9z"/>', cup: '<path d="M4 9h12v6a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4zM16 10.500h1.500a2.500 2.500 0 0 1 0 5H16M8 3v2.500M12 3v2.500"/>', love: '<path d="M12 20S4 15 4 9.200A4.200 4.200 0 0 1 12 7a4.200 4.200 0 0 1 8 2.200C20 15 12 20 12 20z"/>', pumpkin: '<path d="M12 7C8 4.500 3.500 8 3.500 13S8 21 12 19.500C16 21 20.500 18 20.500 13S16 4.500 12 7zM12 7c0-2 .8-3.200 2.500-4"/><path d="M7.500 11.500l2.500 1.500M16.500 11.500L14 13M8 16l2 .8 2-.8 2 .8 2-.8"/>', eq: '<path d="M6 4v8M6 17v3M12 4v2M12 11v9M18 4v9M18 18v2"/><circle cx="6" cy="14.500" r="2.200"/><circle cx="12" cy="8.500" r="2.200"/><circle cx="18" cy="15.500" r="2.200"/>', home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>', find: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.500 4.500"/>', lib: '<path d="M5 4v16M10 4v16M15 4.500l4 15"/>', set: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>', heart: '<path d="M12 20S4 15 4 9.200A4.200 4.200 0 0 1 12 7a4.200 4.200 0 0 1 8 2.200C20 15 12 20 12 20z"/>', play: '<path d="M8 5l11 7-11 7z"/>', pause: '<path d="M8 6v12M16 6v12" stroke-width="4"/>', next: '<path d="M6 6l9 6-9 6zM18 6v12"/>', prev: '<path d="M18 6l-9 6 9 6zM6 6v12"/>', no: '<circle cx="12" cy="12" r="8"/><path d="M6.500 6.500l11 11"/>', down: '<path d="M6 9l6 6 6-6"/>', plus: '<path d="M12 5v14M5 12h14"/>', look: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>', kbd: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/>', box: '<path d="M4 8h16v12H4zM3 4h18v4H3zM10 12h4"/>', info: '<circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 8h.01"/>', vol: '<path d="M4 10v4h4l5 4V6L8 10zM17 9a4 4 0 0 1 0 6"/>', sync: '<path d="M4 11a8 8 0 0 1 14-4l2 2M20 4v5h-5M20 13a8 8 0 0 1-14 4l-2-2M4 20v-5h5"/>', dice: '<rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M8.500 8.500h.01M15.500 8.500h.01M12 12h.01M8.500 15.500h.01M15.500 15.500h.01" stroke-width="2.800"/>'};
 const LOGO = '<img class="mark" src="/web/logo.png" alt="">';
 const ic = (n, c = "") => `<svg class="i ${c}" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
 const b = (act, v, cls, html, label, off) => `<button data-a="${act}" data-v="${esc(v)}" class="${cls}"${label ? ` aria-label="${esc(label)}" title="${esc(label)}"` : ""}${off ? " disabled" : ""}>${html}</button>`;
@@ -597,12 +597,14 @@ const uniq = l => [...new Map([...l].reverse().map(t => [t.id, t])).values()].re
 function festCard() {
   const k = cfg.holidays && S.holiday, f = FEST[k]; if (!f) return "";
   const bits = Array.from({length: 16}, (_, i) => `<i style="--x:${(i * 37 + 5) % 100}%;--t:${7 + i * 5 % 6}s;--d:-${i * 7 % 13}s;--z:${(0.5 + i * 3 % 5 / 6).toFixed(2)}">${f[1]}</i>`).join("");
-  return `<div class="wow fest ${k}"><div class="fall" aria-hidden="true">${bits}</div><div class="q">${ic(f[0])}</div><div><h2>${f[2]}</h2><p>${f[3]}</p>${fest === k ? b("nofest", "", "btn", L("Вернуть обычные песни")) : b("fest", k, "btn", ic("play", "f") + L("Включить праздник"))}</div></div>`;
+  return `<div class="wow fest ${k}"><div class="fall" aria-hidden="true">${bits}</div>${pict(k, f[0])}<div><h2>${f[2]}</h2><p>${f[3]}</p>${fest === k ? b("nofest", "", "btn", L("Вернуть обычные песни")) : b("fest", k, "btn", ic("play", "f") + L("Включить праздник"))}</div></div>`;
 }
 function findCard() {
-  const on = FIND[fest];
-  return `<div class="wow fest finds"><div class="q">${ic("way")}</div><div><h2>${L("Открытия")}</h2><p>${!on ? L("Малоизвестные артисты и новинки, которых ты ещё не слышал") : picking && !nxt ? L("Ищу для тебя, это займёт несколько секунд…") : on[2]}</p>${on ? b("nofest", "", "btn", L("Вернуть обычные песни")) : b("fest", "any", "btn", ic("play", "f") + L("Включить открытия"))}</div></div>`;
+  const on = fest === "any" && FIND.any;
+  return `<div class="wow fest finds">${pict("any", "way")}<div><h2>${L("Открытия")}</h2><p>${!on ? L("Малоизвестные артисты и новинки, которых ты ещё не слышал") : picking && !nxt ? L("Ищу для тебя, это займёт несколько секунд…") : on[2]}</p>${on ? b("nofest", "", "btn", L("Вернуть обычные песни")) : b("fest", "any", "btn", ic("play", "f") + L("Включить открытия"))}</div></div>`;
 }
+const WORLDS = ["game", "screen"]; // музыка из игр и из кино, доступна весь год
+const worldCard = k => `<div class="wow fest world ${k}">${pict(k, FIND[k][0])}<div><h2>${FIND[k][1]}</h2><p>${fest === k && picking && !nxt ? L("Ищу для тебя, это займёт несколько секунд…") : FIND[k][2]}</p>${fest === k ? b("nofest", "", "btn", L("Обычные песни")) : b("fest", k, "btn", ic("play", "f") + L("Включить"), `${L("Включить")}: ${FIND[k][1]}`)}</div></div>`;
 const kofi = (cls, text) => `<a class="${cls}" href="${KOFI}" target="_blank" rel="noreferrer" data-a="thanked">${ic("cup")}${text}</a>`;
 // Просьба о поддержке: один раз, когда приложением пользуются хотя бы две недели
 const support = () => S.days < 14 || cfg.thanked ? "" : `<div class="ask"><div><b>${L("Offloop с тобой уже больше двух недель")}</b><p class="m s">${L("Он бесплатный и без рекламы. Если нравится, поддержи проект чашкой кофе.")}</p></div><div class="chips">${kofi("btn", L("Поддержать"))}${b("thanked", "", "chip tall", L("Не сейчас"))}</div></div>`;
@@ -614,7 +616,7 @@ const PAGE = {
     const h = new Date().getHours(), hi = h < 5 ? L("Доброй ночи") : h < 12 ? L("Доброе утро") : h < 18 ? L("Добрый день") : L("Добрый вечер");
     const recent = uniq(S.history).filter(t => !has(S.banned, t.id)).slice(0, 6), news = fresh.filter(t => !has(S.history, t.id) && !has(S.banned, t.id)).slice(0, 8), first = !S.history.length;
     const part = {
-      wow: () => `<div class="wow"><div class="q plate">${LOGO}</div><div><h2>${L("Удиви меня")}</h2><p class="m">${L("Песня, которой ты не ждёшь, и никаких повторов по кругу")}</p>${b("wow", "", "btn", ic("play", "f") + L("Включить"))}</div></div><div class="duo">${festCard()}${findCard()}</div>` + (first ? `<h2>${L("Что тебе обычно нравится?")}</h2><p class="m">${L("Можно выбрать несколько жанров или сразу нажать «Включить».")}</p><div class="chips" style="margin-top:12px">${S.genres.map(g => tabB("love", g, cfg.love.includes(g), GENRE[g])).join("")}</div>` : ""),
+      wow: () => `<div class="wow"><div class="q plate">${LOGO}</div><div><h2>${L("Удиви меня")}</h2><p class="m">${L("Песня, которой ты не ждёшь, и никаких повторов по кругу")}</p>${b("wow", "", "btn", ic("play", "f") + L("Включить"))}</div></div><div class="duo">${festCard()}${findCard()}</div><div class="worlds">${WORLDS.map(worldCard).join("")}</div>` + (first ? `<h2>${L("Что тебе обычно нравится?")}</h2><p class="m">${L("Можно выбрать несколько жанров или сразу нажать «Включить».")}</p><div class="chips" style="margin-top:12px">${S.genres.map(g => tabB("love", g, cfg.love.includes(g), GENRE[g])).join("")}</div>` : ""),
       cont: () => { const l = unfinished(); return l.length ? `<h2>${L("Продолжить")}</h2><div class="two2">${l.map(r => b("resume", r.id, "bigc", `<span class="np">${mosaic(r.tracks)}<span><b class="el">${esc(r.name)}</b><span class="el m s">${LIST(r)}. ${L("Песня")} ${r.n + 1} ${L("из")} ${r.tracks.length}</span></span></span><span class="go">${ic("play", "f")}</span>`, `${L("Продолжить:")} ${r.name}`)).join("")}</div>` : ""; },
       mixes: () => first ? "" : `<h2>${L("Миксы на сегодня")}</h2>${mixShelf(shelfs.mixes.slice(0, 6), true)}`,
       who: () => shelfs.artists.length ? `<h2>${L("Часто слушаешь")}</h2><div class="line1">${whoShelf(shelfs.artists)}</div>` : "",
@@ -634,7 +636,7 @@ const PAGE = {
       + part("pl", L("Твои плейлисты"), "", lists.length ? `<div class="shelf">${lists.map(p => b("pl", p.id, "cv", mosaic(p.tracks) + count(p))).join("")}</div>` : `<p class="empty">${L("Пока пусто. Песню можно добавить в плейлист кнопкой с плюсом.")}</p>`)
       + (all && !shelfs.artists.length ? "" : part("who", L("Часто слушаешь"), "", shelfs.artists.length ? whoShelf(shelfs.artists) : `<p class="empty">${L("Здесь появятся артисты, которых ты слушаешь чаще всего.")}</p>`))
       + (t === "like" ? (S.liked.length ? `<ul>${S.liked.map(x => row1(x)).join("")}</ul>` : `<p class="empty">${L("Нажми на сердце у песни, и она появится здесь.")}</p>`) : "")
-      + (t === "hist" ? (S.history.length ? `<ul>${S.history.slice(0, 100).map(x => row1(x, "play", x.id, [x.artist, ...x.by.map(k => WHY[k]).filter(Boolean)].join(", "))).join("")}</ul>` : `<p class="empty">${L("Здесь появится всё, что уже играло.")}</p>`) : "");
+      + (t === "hist" ? (S.history.length ? `<ul>${S.history.slice(0, 100).map(x => row1(x, "play", x.id, [x.artist, ...(x.by.length > 1 ? x.by.filter(k => k !== "holiday") : x.by).map(k => WHY[k]).filter(Boolean)].join(", "))).join("")}</ul>` : `<p class="empty">${L("Здесь появится всё, что уже играло.")}</p>`) : "");
   },
   mix() {
     const k = view.p, x = made["mix-" + k], state = mixing[k], ready = x?.tracks.length;
@@ -691,7 +693,7 @@ const results = () => adding() + found1();
 const BESIDE = {pop: ["kpop", "soul", "decades"], rock: ["indie", "metal", "blues"], indie: ["rock", "folk", "pop"], metal: ["rock", "indie"], hiphop: ["soul", "reggae", "electronic"], soul: ["hiphop", "blues", "jazz"], electronic: ["pop", "hiphop", "ambient"],
   kpop: ["pop", "electronic"], jazz: ["blues", "soul", "classical"], blues: ["jazz", "rock", "soul"], classical: ["screen", "ambient", "jazz"], ambient: ["classical", "electronic"], folk: ["country", "indie"], country: ["folk", "blues"], reggae: ["latin", "african", "hiphop"],
   latin: ["reggae", "african"], african: ["reggae", "latin"], arabic: ["bollywood", "african"], bollywood: ["arabic", "pop"], screen: ["classical", "ambient"], decades: ["pop", "rock", "soul"]};
-const baseOf = g => STYLE[g] ? g : g.replace("local:", "").toLowerCase().split(" ").pop().replace("-", ""); // «local:Ukrainian rock»: rock
+const baseOf = g => STYLE[g] ? g : g.replace("local:", "").toLowerCase().split(" ").pop().replace("-", ""); // «local:Polish rock»: rock
 function beside(g) {
   const base = baseOf(g), local = shelfs.local.map(n => "local:" + n).filter(n => n !== g && baseOf(n) === base);
   return [...local, ...(g === base ? BESIDE[base] || [] : [base, ...(BESIDE[base] || [])])].filter(k => k.startsWith("local:") || STYLE[k]);
@@ -699,14 +701,14 @@ function beside(g) {
 function genreHead() {
   const g = view.genre, l = view.list, n = found.busy ? 0 : found.tracks?.length || 0, heard = found.heard.length, name = l ? l.title : styleName(g), color = STYLE[baseOf(g)]?.[1] || "#4d8fd6";
   const back = l ? b("genre", g, "backb", ic("down", "left") + esc(styleName(g))) : b("genre", "", "backb", ic("down", "left") + L("Все жанры"));
-  return back + `<div class="plh gh" style="--c:${color}">${l?.art ? `<img src="${esc(l.art)}" alt="">` : ring(g, 1)}<div><h1>${esc(name)}</h1><p class="m">${n ? `${L("Песен:")} ${n}${heard ? `. ${L("Ты уже слушал:")} ${heard}` : ""}` : found.busy ? L("Ищу…") : ""}</p><div class="chips">${b("playgen", "", "btn", ic("play", "f") + L("Слушать"), "", !n)}${b("mixgen", "", "chip tall ico", ic("mix") + L("Вперемешку"), "", n < 2)}${heard ? b("newgen", "", "chip tall ico", ic("way") + L("Только новое для меня"), "", n <= heard) : ""}</div></div></div>`
+  return back + `<div class="plh gh" style="--c:${color}">${l?.art ? `<img src="${esc(l.art)}" alt="">` : ring(g)}<div><h1>${esc(name)}</h1><p class="m">${n ? `${L("Песен:")} ${n}${heard ? `. ${L("Ты уже слушал:")} ${heard}` : ""}` : found.busy ? L("Ищу…") : ""}</p><div class="chips">${b("playgen", "", "btn", ic("play", "f") + L("Слушать"), "", !n)}${b("mixgen", "", "chip tall ico", ic("mix") + L("Вперемешку"), "", n < 2)}${heard ? b("newgen", "", "chip tall ico", ic("way") + L("Только новое для меня"), "", n <= heard) : ""}</div></div></div>`
     + (l ? "" : `<div class="chips near2"><span class="m s">${L("Рядом:")}</span>${beside(g).slice(0, 5).map(k => b("genre", k, "chip", esc(styleName(k)))).join("")}</div>`);
 }
 function found1() {
   if (!view.q && !view.genre) {
     const day = cfg.holidays && S.holiday;
-    return `<h2>${L("Под дело и настроение")}</h2><div class="topics">${Object.keys(TOPIC).map(k => b("mix", k, "", swirl(k) + `<b>${TOPIC[k][0]}</b>`)).join("")}${fest !== "any" ? b("fest", "any", "", swirl("any") + `<b>${FIND.any[1]}</b>`) : ""}${day && fest !== day ? b("fest", day, "", swirl("fest") + `<b>${L("Праздник")}</b>`) : ""}</div>`
-      + `<h2>${L("Жанры")}</h2><div class="gen">${[...Object.keys(STYLE), ...shelfs.local.map(n => "local:" + n)].map((g, i) => b("genre", g, "", ring(g, i) + `<span class="el">${esc(styleName(g))}</span>`)).join("")}</div>`;
+    return `<h2>${L("Под дело и настроение")}</h2><div class="topics">${Object.keys(TOPIC).map(k => b("mix", k, "", swirl(k) + `<b>${TOPIC[k][0]}</b>`)).join("")}${["any", ...WORLDS].filter(k => k !== fest).map(k => b("fest", k, "", swirl("f-" + k) + `<b>${FIND[k][1]}</b>`)).join("")}${day && fest !== day ? b("fest", day, "", swirl("fest") + `<b>${L("Праздник")}</b>`) : ""}</div>`
+      + `<h2>${L("Жанры")}</h2><div class="gen">${[...Object.keys(STYLE), ...shelfs.local.map(n => "local:" + n)].map(g => b("genre", g, "", ring(g) + `<span class="el">${esc(styleName(g))}</span>`)).join("")}</div>`;
   }
   const head = view.genre ? genreHead() : "";
   const shelf = !view.list && found.lists.length ? `<h2>${L("Плейлисты")}</h2><div class="shelf">${found.lists.map(p => b("ytlist", p.id, "cv", (p.art ? `<img src="${esc(p.art)}" alt="" loading="lazy">` : `<span class="noart">${ic("lib")}</span>`) + `<span><b class="el">${esc(p.title)}</b></span>`)).join("")}</div>` : "";
@@ -718,22 +720,12 @@ function found1() {
   }
   return head + shelf + (found.tracks?.length ? `<ul>${found.tracks.map(t => row1(t)).join("")}</ul>` : `<p class="empty">${L("Ничего не нашлось. Попробуй другое название.")}</p>`);
 }
-// ---------- темы и жанры: рисунок из дуг, как у логотипа
-const SWIRL = { // сколько дуг, откуда, какой длины, сколько лучей, два цвета, сдвиг по высоте
-  study: [5, 150, 200, 0, "#1ee6d8", "#3f7fd0"], road: [6, 190, 160, 0, "#ffa04a", "#f2557e", -20], sport: [4, 20, 250, 6, "#ff7a78", "#ffa04a"], sleep: [2, 70, 190, 0, "#7f8cf0", "#4a57b8"],
-  party: [5, 40, 230, 8, "#c04fe0", "#f2557e"], rest: [4, 120, 180, 0, "#39b59a", "#1ec6bc"], love: [4, 100, 260, 3, "#f2557e", "#a13bd6"], sad: [3, 20, 140, 0, "#4d8fd6", "#6a74a8", 14],
-  good: [5, 60, 240, 5, "#ffa04a", "#e8b340"], energy: [6, 10, 220, 7, "#f2557e", "#ffa04a"], game: [4, 45, 270, 4, "#1ec6bc", "#a13bd6"], fest: [4, 30, 240, 6, "#39b59a", "#ff7a78"], any: [3, 200, 280, 0, "#a13bd6", "#1ec6bc"]};
-const arc = (r, from, size, c = 50) => {
-  const at = d => [c + r * Math.cos(d * Math.PI / 180), c + r * Math.sin(d * Math.PI / 180)].map(x => x.toFixed(1)).join(" ");
-  return `M${at(from)}A${r} ${r} 0 ${size > 180 ? 1 : 0} 1 ${at(from + size)}`;
-};
-const swirl = k => {
-  const [n, from, size, rays, one, two, shift = 0] = SWIRL[k];
-  const line = i => { const d = (-86 + i * 14) * Math.PI / 180, far = i % 2 ? 49 : 45; return `M${[36, far].map(r => `${(50 + r * Math.cos(d)).toFixed(1)} ${(50 + r * Math.sin(d)).toFixed(1)}`).join("L")}`; };
-  const step = rays ? 5 : 6, start = rays ? 12 : 13;
-  return `<svg class="sw1" viewBox="0 ${shift} 100 100" aria-hidden="true">${Array.from({length: n}, (_, i) => `<path d="${arc(start + i * step - (rays && n > 5 ? i * 0.6 : 0), from, size)}" stroke="${i % 2 ? two : one}"/>`).join("")}${Array.from({length: rays}, (_, i) => `<path d="${line(i)}" stroke="${two}"/>`).join("")}</svg>`;
-};
-const ring = (g, i) => `<svg class="ring" viewBox="0 0 20 20" stroke="${STYLE[g]?.[1] || ["#e8b340", "#4d8fd6", "#c04fe0"][i % 3]}" aria-hidden="true"><path d="${arc(8, i * 37, 250, 10)}"/><path d="${arc(4, i * 37, 250, 10)}"/></svg>`;
+// ---------- темы и жанры: картинки из art.js
+const art = (k, c) => `<img class="${c}" src="${ART[k]}" alt="" draggable="false">`;
+const swirl = k => art({"f-any": "m-any", "f-game": "c-game", "f-screen": "c-screen"}[k] || "m-" + k, "sw1");
+const ring = g => art("g-" + (ART["g-" + baseOf(g)] ? baseOf(g) : "pop"), "ring");
+// картинка карточки «Удиви меня», а для праздников без своей картинки значок
+const pict = (k, icon) => ART["c-" + k] ? `<div class="q art">${art("c-" + k, "")}</div>` : `<div class="q">${ic(icon)}</div>`;
 function styleName(g) {
   if (STYLE[g]) return STYLE[g][0];
   const name = g.replace("local:", ""), words = name.toLowerCase().split(" "), kind = GENRE[words.pop().replace("-", "")], land = LAND[words.join(" ")];
@@ -742,7 +734,7 @@ function styleName(g) {
 // обложка из четырёх песен
 const mosaic = tracks => { const four = [...new Map(tracks.filter(t => t.art).map(t => [t.art, t])).values()].slice(0, 4); return four.length < 4 ? img(tracks[0]) : `<span class="mos">${four.map(img).join("")}</span>`; };
 // ---------- миксы и полки медиатеки
-const shelfs = {mixes: Object.keys(SWIRL).filter(k => !["fest", "any"].includes(k)), artists: [], local: []}, mixing = {};
+const shelfs = {mixes: Object.keys(ART).filter(k => k.startsWith("m-") && !["m-any", "m-fest"].includes(k)).map(k => k.slice(2)), artists: [], local: []}, mixing = {};
 const loadLibrary = () => api("GET", "library").then(r => { Object.assign(shelfs, r); if (view.v === "lib" || view.v === "home") render(); }).catch(() => {});
 let localAsked = false;
 function loadStyles() {
@@ -944,9 +936,10 @@ function words() {
     electronic: [GENRE.electronic, "#a13bd6"], kpop: ["K-Pop", "#e069b0"], jazz: [L("Джаз"), "#4d8fd6"], blues: [L("Блюз"), "#4a6ed0"], classical: [GENRE.classical, "#9a8fc0"], ambient: [GENRE.ambient, "#39b59a"],
     folk: [GENRE.folk, "#6aa53a"], country: [L("Кантри"), "#b98a4a"], reggae: [L("Регги"), "#4fae5a"], latin: [L("Латино"), "#ff8a4a"], african: [L("Африка"), "#d9742a"], arabic: [L("Арабская"), "#2aa8a0"],
     bollywood: [L("Болливуд"), "#e0559a"], screen: [L("Саундтреки"), "#1ec6bc"], decades: [L("По годам"), "#c04fe0"]};
-  LAND = {ukrainian: L("Украинский"), russian: L("Российский"), polish: L("Польский"), german: L("Немецкий"), french: L("Французский"), italian: L("Итальянский"), spanish: L("Испанский"), turkish: L("Турецкий")};
-  WHY = {near: L("похожая"), try: L("эксперимент"), holiday: L("праздничная"), rare: L("малоизвестная"), new: L("новинка")};
-  FIND = {any: ["way", L("Открытия"), L("Играют малоизвестные артисты и новинки вперемешку")], rare: ["gem", L("Малоизвестное")], new: ["star", L("Новинка")]}; // any включает кнопка, rare и new подписывают песни
+  LAND = {russian: L("Российский"), polish: L("Польский"), german: L("Немецкий"), french: L("Французский"), italian: L("Итальянский"), spanish: L("Испанский"), turkish: L("Турецкий")};
+  WHY = {near: L("похожая"), try: L("эксперимент"), holiday: L("праздничная"), rare: L("малоизвестная"), new: L("новинка"), game: L("из игр"), screen: L("из кино")};
+  FIND = {any: ["way", L("Открытия"), L("Играют малоизвестные артисты и новинки вперемешку")], rare: ["gem", L("Малоизвестное")], new: ["star", L("Новинка")],
+    game: ["pad", L("Музыка из игр"), L("Саундтреки и темы, от старых приставок до новинок")], screen: ["film", L("Музыка из кино"), L("Песни и темы из фильмов и сериалов")]}; // any включает кнопка, rare и new подписывают песни
   KIND = { // виды слушателя считает core.listener
     new: ["find", L("загадка"), L("Послушай ещё немного, и здесь появится твой портрет.")],
     explorer: ["dice", L("исследователь"), L("Чужие жанры тебя не пугают: эксперименты часто удаются.")],
@@ -1266,7 +1259,7 @@ const ACT = {
     ctx = null; fest = v; await pick();
     if (nxt && fest === v) return forward(!!cur?.play);
     if (picking || (fest && fest !== v)) return; // пока искали, нажали другую кнопку
-    fest = null; toast(pickError?.message || (FIND[v] ? L("Открытий сейчас не нашлось. Попробуй позже") : L("Праздничных песен сейчас нет"))); return pick(); // музыка не прерывается
+    fest = null; toast(pickError?.message || (WORLDS.includes(v) ? L("Сейчас ничего не нашлось. Попробуй позже.") : FIND[v] ? L("Открытий сейчас не нашлось. Попробуй позже") : L("Праздничных песен сейчас нет"))); return pick(); // музыка не прерывается
   },
   thanked() { if (S.days >= 14 && !cfg.thanked) return change({thanked: true}); },
   nofest() { fest = null; return pick(); },

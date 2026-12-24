@@ -2,6 +2,12 @@
 // Перевод интерфейса. Ключ: русский текст из app.js и ответов сервера. Без перевода остаётся русский.
 // Полноту проверяет tests/test_lang.py.
 const EN = {
+  "Музыка из игр": "Game music",
+  "Музыка из кино": "Film and TV music",
+  "Саундтреки и темы, от старых приставок до новинок": "Soundtracks and themes, from old consoles to new games",
+  "Песни и темы из фильмов и сериалов": "Songs and themes from films and series",
+  "из игр": "from games",
+  "из кино": "from films and TV",
   "Сейчас стоит:": "You have:",
   "Что нового": "What’s new",
   "Малоизвестные артисты и новинки, которых ты ещё не слышал": "Little-known artists and new releases you haven’t heard yet",
@@ -156,7 +162,6 @@ const EN = {
   "Болливуд": "Bollywood",
   "Саундтреки": "Soundtracks",
   "По годам": "Decades",
-  "Украинский": "Ukrainian",
   "Российский": "Russian",
   "Польский": "Polish",
   "Немецкий": "German",
