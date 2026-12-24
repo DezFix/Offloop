@@ -16,7 +16,7 @@ from flask import Flask, Response, jsonify, request, send_from_directory
 
 from . import __version__, finds
 from .core import LEARN_FIRST, VERSION, Choice, Track, anchors, choose_next, experiment_share, learn, listener, mix, shelf
-from .db import Store
+from .db import TRACK_FIELDS, Store
 from .google import Google, Trouble
 from .holidays import choose as choose_festive, current, started
 from .info import Info
@@ -201,6 +201,13 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
             raise answers[0]
         return good
 
+    def known_brief(artist: str, days: float = 30) -> dict:
+        known = store.info(artist, "brief", days)
+        if known is None:
+            known = youtube.brief(artist)
+            store.save_info(artist, "brief", known)
+        return known
+
     def dig(kind: str) -> None:
         """Пополнить запас открытий, если он кончается, а новинки ещё и раз в два дня."""
         with digging[kind]:
@@ -213,11 +220,7 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
                 return
 
             def brief(artist):
-                known = store.info(artist, "brief", 2 if kind == "new" else 30)
-                if known is None:
-                    known = youtube.brief(artist)
-                    store.save_info(artist, "brief", known)
-                return known
+                return known_brief(artist, 2 if kind == "new" else 30)
 
             loved = {a: v for a, v in learn(history, {}).artist.items() if v > 0 and a.startswith("yt:")}
             seeds = sorted(loved, key=loved.get, reverse=True)[:20]
@@ -348,7 +351,19 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
             banned=store.marked("ban"),
             history=store.history(),
             playlists=store.playlists(),
+            resume=store.resumes(),
         )
+
+    @app.put("/api/resume")
+    def resume():
+        """Запомнить место в списке, чтобы продолжить потом."""
+        body = request.get_json()
+        key, at, tracks = str(body.get("id") or ""), body.get("at"), body.get("tracks") or []
+        if not re.fullmatch(r"[\w-]{1,120}", key) or not isinstance(tracks, list) or len(tracks) > 1000:
+            return error(400, "bad_list", "Такой список не запомнить")
+        value = {"name": str(body.get("name") or "")[:200], "kind": str(body.get("kind") or "")[:20], "at": str(at), "tracks": [str(t) for t in tracks]}
+        store.save_resume(key, value if at else None)
+        return jsonify(ok=True)
 
     @app.get("/api/fresh")
     def fresh():
@@ -367,7 +382,13 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
         later(ahead)
         links = store.links([t.id for t, _, _ in history.rated])
         found = shelf(store.pool(s["off"]), history, links, s["rest"], 12)
-        return jsonify(tracks=[store.track(t.id) for t in found])
+        near = {}  # на что похожа: где она стоит ближе всего
+        for seed, ranks in links.items():
+            for i, rank in ranks.items():
+                if i not in near or rank < near[i][0]:
+                    near[i] = rank, seed
+        names = {t.id: t.title for t, _, _ in history.rated}
+        return jsonify(tracks=[store.track(t.id) | {"to": names.get(near[t.id][1]) if t.id in near else None} for t in found])
 
     @app.get("/api/taste")
     def taste():
@@ -445,7 +466,9 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
         tracks = list({t["id"]: t for t in tracks}.values())
         store.save_tracks(tracks)
         banned = {t["id"] for t in store.marked("ban")}
-        return jsonify(tracks=[t for t in tracks if t["id"] not in banned][:100], lists=lists[:9])
+        tracks = [t for t in tracks if t["id"] not in banned][:100]
+        heard = store.heard()
+        return jsonify(tracks=tracks, lists=lists[:9], heard=[t["id"] for t in tracks if t["id"] in heard])
 
     @app.get("/api/styles")
     def styles():
@@ -534,11 +557,50 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
             return error(404, "no_artist", "Такого артиста нет")
         lang = "en" if request.args.get("lang") == "en" else "ru"
         kind = "artist" if lang == "ru" else "artist-en"
-        known = store.info(artist_id, kind)
+        known = store.info(artist_id, kind, 3)  # чаще, чем остальное: у артиста выходят новые песни
+        if known is None or "releases" not in known:
+            old = store.info(artist_id, kind, 3650)
+            try:
+                known = youtube.artist(artist_id, lang)
+            except Offline:
+                if not old:
+                    raise
+                known = {"releases": []} | old
+            else:
+                store.save_tracks(known["tracks"])
+                store.save_info(artist_id, kind, known)
+        return jsonify(known | {"heard": store.heard_of(artist_id)})
+
+    @app.get("/api/artists/<artist_id>/similar")
+    def artist_similar(artist_id):
+        """Песни похожих артистов по кругу, сначала те, что ещё не играли."""
+        if not re.fullmatch(r"yt:[\w-]{10,60}", artist_id):
+            return error(404, "no_artist", "Такого артиста нет")
+        near = [x["id"] for x in known_brief(artist_id)["near"]]
+        near = random.sample(near, min(8, len(near)))
+
+        def songs(who):
+            known = known_brief(who)["songs"]
+            return youtube.songs(known) if known else []
+
+        found = [[t for t in part if not VERSION.search(t["title"])] for part in many(songs, near)]
+        store.save_tracks([{k: t[k] for k in TRACK_FIELDS} for part in found for t in part])
+        heard = store.heard()
+        for part in found:
+            random.shuffle(part)
+            part.sort(key=lambda t: t["id"] in heard)
+        chosen = [part[n]["id"] for n in range(4) for part in found if n < len(part)]
+        return jsonify(tracks=store.playable(list(dict.fromkeys(chosen))))
+
+    @app.get("/api/albums/<album_id>")
+    def album(album_id):
+        if not re.fullmatch(r"MPREb_[\w-]{5,40}", album_id):
+            return error(404, "no_album", "Такого альбома нет")
+        known = store.info(album_id, "album")
         if known is None:
-            known = youtube.artist(artist_id, lang)
+            known = youtube.album(album_id)
             store.save_tracks(known["tracks"])
-            store.save_info(artist_id, kind, known)
+            store.save_info(album_id, "album", known)
         return jsonify(known)
 
     @app.get("/api/stream/<track_id>")

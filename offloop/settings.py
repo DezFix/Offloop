@@ -5,7 +5,8 @@ from __future__ import annotations
 from .youtube import GENRES
 
 ACTIONS = ("toggle", "next", "prev", "wow", "like", "ban")
-BLOCKS = ("wow", "recent", "fresh", "pls")
+BLOCKS = ("wow", "cont", "mixes", "who", "fresh", "recent", "pls")
+OLD_HOME = [["wow", True], ["recent", True], ["fresh", True], ["pls", True]]  # до 0.3.6
 
 CHOICES = {
     "power": ("auto", "min", "mid", "max"),
@@ -65,6 +66,21 @@ def valid(key: str, value) -> bool:
     return False
 
 
+def grown(home) -> list:
+    """Порядок блоков из прошлой версии: новые блоки встают после «Удиви меня», остальное как настроил человек."""
+    if home == OLD_HOME:
+        return defaults()["home"]
+    try:
+        names = [x[0] for x in home]
+        missing = [[b, True] for b in BLOCKS if b not in names]
+        at = names.index("wow") + 1
+    except (TypeError, IndexError, KeyError, ValueError):
+        return home
+    return home[:at] + missing + home[at:]
+
+
 def clean(values: dict) -> dict:
     """Только известные настройки с допустимыми значениями."""
+    if "home" in values:
+        values = values | {"home": grown(values["home"])}
     return {k: v for k, v in values.items() if valid(k, v)}

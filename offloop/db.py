@@ -167,6 +167,24 @@ class Store:
         """Сколько раз открывали каждую тему."""
         return {r["id"]: json.loads(r["value"])["opened"] for r in self.db.execute("SELECT id, value FROM info WHERE kind='mix'")}
 
+    # ---------- недослушанные списки
+    def save_resume(self, key: str, value: dict | None, keep: int = 6) -> None:
+        """Место в плейлисте, альбоме или миксе. None: дослушан."""
+        with self.db as db:
+            db.execute("DELETE FROM info WHERE id=? AND kind='resume'", (key,))
+            if value:
+                db.execute("INSERT INTO info VALUES(?,'resume',?,?)", (key, json.dumps(value, ensure_ascii=False), time.time()))
+            db.execute("DELETE FROM info WHERE kind='resume' AND id NOT IN (SELECT id FROM info WHERE kind='resume' ORDER BY at DESC, rowid DESC LIMIT ?)", (keep,))
+
+    def resumes(self) -> list[dict]:
+        found = []
+        for r in self.db.execute("SELECT id, value FROM info WHERE kind='resume' ORDER BY at DESC, rowid DESC").fetchall():
+            value = json.loads(r["value"])
+            tracks = self.playable(value.pop("tracks"))
+            if tracks or r["id"].isdigit():  # у своего плейлиста песни берутся из него самого
+                found.append({"id": r["id"], **value, "tracks": tracks})
+        return found
+
     def playable(self, ids: list[str]) -> list[dict]:
         """Песни в том же порядке, без сломанных и запрещённых."""
         marks = ",".join("?" * len(ids))
@@ -195,6 +213,10 @@ class Store:
     def heard(self) -> set[str]:
         return {r["track"] for r in self.db.execute("SELECT DISTINCT track FROM play")}
 
+    def heard_of(self, artist: str) -> int:
+        """Сколько разных песен артиста человек слушал."""
+        return self.db.execute("SELECT COUNT(DISTINCT p.track) AS n FROM play p JOIN track t ON t.id=p.track WHERE t.artist_id=? AND p.heard>=30", (artist,)).fetchone()["n"]
+
     def favourites(self, count: int) -> list[str]:
         """Случайные песни, которые понравились: от них ищем новое."""
         rows = self.db.execute(
@@ -216,6 +238,7 @@ class Store:
         marks = ",".join("?" * len(genres_off))
         rows = self.db.execute(
             f"SELECT * FROM track WHERE broken=0 AND {OURS} AND id NOT IN (SELECT track FROM mark WHERE kind='ban') "
+            "AND (duration BETWEEN 60 AND 720 OR id IN (SELECT track FROM mark WHERE kind='like')) "  # вступления с альбомов сами не включаются
             f"AND id NOT IN {SEASONAL} AND id NOT IN {FOREIGN} AND (genre IS NULL OR genre NOT IN ({marks}))",
             tuple(genres_off),
         )
@@ -320,7 +343,7 @@ class Store:
         """Приложение забывает прослушивания и всё, чему на них научилось."""
         with self.db as db:
             db.execute("DELETE FROM play")
-            db.execute("DELETE FROM info WHERE kind='mix'")
+            db.execute("DELETE FROM info WHERE kind IN ('mix','resume')")
 
     def for_algorithm(self, love: list[str]) -> History:
         now = time.time()

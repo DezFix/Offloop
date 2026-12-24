@@ -130,6 +130,35 @@ def parse(t: dict, genre: str | None = None, any_length: bool = False) -> dict |
     }
 
 
+URL = re.compile(r"(https?://|www\.)\S+|\S+@\S+\.\w+|\b(bit\.ly|linktr\.ee|lnk\.to|smarturl\.it)/\S*", re.I)
+SOURCE = re.compile(r"wikipedia|википеди|creative ?commons", re.I)  # откуда взят текст: по лицензии это нужно показывать
+
+
+def clean(about: str) -> str:
+    """Описание артиста без рекламных строк со ссылками."""
+    lines = []
+    for line in (about or "").splitlines():
+        if URL.search(line) and not SOURCE.search(line):
+            line = re.sub(r"\s{2,}", " ", URL.sub("", line)).strip() if len(line) > 300 else ""
+            if not line:
+                continue
+        lines.append(line)
+    text = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+    return text if any(c.isalpha() for c in SOURCE.sub("", text)) else ""
+
+
+def releases(a: dict) -> list[dict]:
+    """Альбомы и синглы артиста, сначала новые."""
+    found = {}
+    for kind in ("singles", "albums"):  # в один год сингл обычно новее альбома
+        for x in (a.get(kind) or {}).get("results") or []:
+            if x.get("browseId"):
+                art = x["thumbnails"][-1]["url"] if x.get("thumbnails") else None
+                found.setdefault(x["browseId"], {"id": x["browseId"], "title": x.get("title") or "", "year": number(x.get("year")),
+                                                 "single": kind == "singles", "art": big(art) if art else None})
+    return sorted(found.values(), key=lambda r: -r["year"])
+
+
 def big(url: str) -> str:
     return re.sub(r"=w\d+-h\d+", "=w480-h480", url)
 
@@ -334,7 +363,7 @@ class YouTube:
             return big(x["thumbnails"][-1]["url"]) if x.get("thumbnails") else None
 
         return {
-            "id": "yt:" + channel, "name": a.get("name"), "about": a.get("description") or "",
+            "id": "yt:" + channel, "name": a.get("name"), "about": clean(a.get("description")), "releases": releases(a),
             "listeners": a.get("monthlyListeners"), "art": picture(a), "tracks": tracks[:50],
             "similar": [{"id": "yt:" + x["browseId"], "title": x["title"], "art": picture(x)} for x in near if x.get("browseId")],
         }
@@ -360,6 +389,15 @@ class YouTube:
         """Песни альбома или сингла."""
         a = self._ask(lambda api: api.get_album(album))
         return [p for t in a["tracks"] if (p := parse(t | {"thumbnails": t.get("thumbnails") or a.get("thumbnails")}))]
+
+    def album(self, album: str) -> dict:
+        """Страница альбома: все песни, даже короткие вступления."""
+        a = self._ask(lambda api: api.get_album(album))
+        pictures = a.get("thumbnails") or []
+        tracks = [parse(t | {"thumbnails": t.get("thumbnails") or pictures}, any_length=True) for t in a["tracks"]]
+        return {"id": album, "title": a.get("title") or "", "year": number(a.get("year")), "art": big(pictures[-1]["url"]) if pictures else None,
+                "single": a.get("type") == "Single", "artist": ", ".join(x["name"] for x in a.get("artists") or [] if x.get("name")),
+                "tracks": [t for t in tracks if t]}
 
     def latest(self) -> list[dict]:
         """Общая страница новинок. Альбомы не берём: там бывают сборники и саундтреки."""

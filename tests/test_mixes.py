@@ -115,7 +115,7 @@ def test_styles_are_narrower_than_genres(env):
     assert metal["lists"][0]["title"] == "Metal A" and metal["tracks"][0]["genre"] == "rock"
     local = http.get("/api/search?style=local:Ukrainian rock").json
     assert local["lists"][0]["title"] == "Ukrainian rock A" and local["tracks"][0]["genre"] == "rock"
-    assert http.get("/api/search?style=local:Nonsense").json == {"lists": [], "tracks": []}
+    assert http.get("/api/search?style=local:Nonsense").json == {"lists": [], "tracks": [], "heard": []}
 
 
 def test_mix_follows_taste_and_spreads_artists():
