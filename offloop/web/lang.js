@@ -292,6 +292,8 @@ const EN = {
   "Предыдущая": "Previous",
   "Следующая": "Next",
   "Позиция в песне": "Position in the song",
+  "Поделиться": "Share",
+  "Название и ссылка скопированы, вставь их в сообщение": "Song name and link copied, paste them into a message",
   "Открыть в YouTube Music": "Open in YouTube Music",
   "Эксперимент: другой жанр": "Experiment: another genre",
   "Похожа на «": "Similar to “",

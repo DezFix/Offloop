@@ -204,6 +204,12 @@ public class MainActivity extends Activity {
         try { startActivity(intent); } catch (ActivityNotFoundException e) { Log.w("Offloop", "Нет браузера", e); }
     }
 
+    // страница всегда считает себя видимой, поэтому о возвращении в приложение говорим ей сами
+    @Override protected void onStart() {
+        super.onStart();
+        run("typeof catchUp === 'function' && catchUp()");
+    }
+
     /** Нажатия из шторки, с экрана блокировки и гарнитуры. */
     void run(String script) {
         runOnUiThread(() -> { if (web != null) web.evaluateJavascript(script, null); });
@@ -267,6 +273,11 @@ public class MainActivity extends Activity {
                     MainActivity.this.run("toast(L('Обновление не поставилось'))");
                 }
             }).start();
+        }
+
+        @JavascriptInterface public void share(String text) {
+            Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text);
+            runOnUiThread(() -> startActivity(Intent.createChooser(send, null)));
         }
 
         @JavascriptInterface public void save(String name, String text) {

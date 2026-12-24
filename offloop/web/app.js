@@ -365,7 +365,7 @@ if (navigator.mediaSession) for (const [k, f] of Object.entries({play: () => pla
   navigator.mediaSession.setActionHandler(k, d => { f(d); render(); });
 
 // ---------- кирпичики интерфейса
-const I = {pad: '<path d="M7.500 7.500h9a5 5 0 0 1 4.900 4l.8 4a2.600 2.600 0 0 1-4.600 2.100L15.500 15h-7l-2.100 2.600A2.600 2.600 0 0 1 1.800 15.500l.8-4a5 5 0 0 1 4.900-4zM8 10v3M6.500 11.500h3M15 10.500h.01M17 12.500h.01"/>', film: '<path d="M4 10.500h16v8.500H4zM4 10.500l-.6-3L18.800 4.500l.6 3zM8 6.700l1.800 2.700M13 5.700l1.800 2.700"/>', moon: '<path d="M19.500 14.500A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10z"/>', grip: '<path d="M5 9h14M5 15h14"/>', gem: '<path d="M7.500 5h9L20.500 10 12 19.500 3.500 10zM3.500 10h17M9.500 10l2.500 9.500 2.500-9.500"/>', star: '<path d="M11 5l1.900 5.100L18 12l-5.100 1.900L11 19l-1.900-5.100L4 12l5.100-1.900zM18.500 3.500v4M16.500 5.500h4"/>', way: '<circle cx="12" cy="12" r="8.500"/><path d="M15.500 8.500l-2 5-5 2 2-5z"/>', dots: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>', ok: '<path d="M5 12.500l4.500 4.500L19 7.500"/>', mix: '<path d="M4 7h3.500l9 10H20M4 17h3.500l2.500-2.800M14 9.600L16.500 7H20M17.500 4.500L20 7l-2.500 2.500M17.500 14.500L20 17l-2.500 2.500"/>', pen: '<path d="M5 19l1-4L16.500 4.500l3 3L9 18z"/>', after: '<path d="M4 6h10M4 11h10M4 16h6M15 13.500v6l5-3z"/>', man: '<circle cx="12" cy="8" r="3.500"/><path d="M5.500 20c.6-4 3-6 6.500-6s5.900 2 6.500 6"/>', bin: '<path d="M5 7h14M10 7V4.500h4V7M7 7l1 12.500h8L17 7"/>', tree: '<path d="M12 3l4.500 5.500h-2.500l4 5h-3l3.500 4.500h-13L9 13.500H6l4-5H7.500zM12 18v3"/>', wmin: '<path d="M5 12h14"/>', wmax: '<path d="M6 6h12v12H6z"/>', wback: '<path d="M5 9h10v10H5zM9 9V5h10v10h-4"/>', wclose: '<path d="M6 6l12 12M18 6 6 18"/>', scan: '<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M9 9h6v6H9z"/>', cup: '<path d="M4 9h12v6a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4zM16 10.500h1.500a2.500 2.500 0 0 1 0 5H16M8 3v2.500M12 3v2.500"/>', love: '<path d="M12 20S4 15 4 9.200A4.200 4.200 0 0 1 12 7a4.200 4.200 0 0 1 8 2.200C20 15 12 20 12 20z"/>', pumpkin: '<path d="M12 7C8 4.500 3.500 8 3.500 13S8 21 12 19.500C16 21 20.500 18 20.500 13S16 4.500 12 7zM12 7c0-2 .8-3.200 2.500-4"/><path d="M7.500 11.500l2.500 1.500M16.500 11.500L14 13M8 16l2 .8 2-.8 2 .8 2-.8"/>', eq: '<path d="M6 4v8M6 17v3M12 4v2M12 11v9M18 4v9M18 18v2"/><circle cx="6" cy="14.500" r="2.200"/><circle cx="12" cy="8.500" r="2.200"/><circle cx="18" cy="15.500" r="2.200"/>', home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>', find: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.500 4.500"/>', lib: '<path d="M5 4v16M10 4v16M15 4.500l4 15"/>', set: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>', heart: '<path d="M12 20S4 15 4 9.200A4.200 4.200 0 0 1 12 7a4.200 4.200 0 0 1 8 2.200C20 15 12 20 12 20z"/>', play: '<path d="M8 5l11 7-11 7z"/>', pause: '<path d="M8 6v12M16 6v12" stroke-width="4"/>', next: '<path d="M6 6l9 6-9 6zM18 6v12"/>', prev: '<path d="M18 6l-9 6 9 6zM6 6v12"/>', no: '<circle cx="12" cy="12" r="8"/><path d="M6.500 6.500l11 11"/>', down: '<path d="M6 9l6 6 6-6"/>', plus: '<path d="M12 5v14M5 12h14"/>', look: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>', kbd: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/>', box: '<path d="M4 8h16v12H4zM3 4h18v4H3zM10 12h4"/>', info: '<circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 8h.01"/>', vol: '<path d="M4 10v4h4l5 4V6L8 10zM17 9a4 4 0 0 1 0 6"/>', sync: '<path d="M4 11a8 8 0 0 1 14-4l2 2M20 4v5h-5M20 13a8 8 0 0 1-14 4l-2-2M4 20v-5h5"/>', dice: '<rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M8.500 8.500h.01M15.500 8.500h.01M12 12h.01M8.500 15.500h.01M15.500 15.500h.01" stroke-width="2.800"/>'};
+const I = {send: '<path d="M12 15V4M8 7.500L12 3.500l4 4M6 11H5v9h14v-9h-1"/>', pad: '<path d="M7.500 7.500h9a5 5 0 0 1 4.900 4l.8 4a2.600 2.600 0 0 1-4.600 2.100L15.500 15h-7l-2.100 2.600A2.600 2.600 0 0 1 1.800 15.500l.8-4a5 5 0 0 1 4.900-4zM8 10v3M6.500 11.500h3M15 10.500h.01M17 12.500h.01"/>', film: '<path d="M4 10.500h16v8.500H4zM4 10.500l-.6-3L18.800 4.500l.6 3zM8 6.700l1.800 2.700M13 5.700l1.800 2.700"/>', moon: '<path d="M19.500 14.500A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10z"/>', grip: '<path d="M5 9h14M5 15h14"/>', gem: '<path d="M7.500 5h9L20.500 10 12 19.500 3.500 10zM3.500 10h17M9.500 10l2.500 9.500 2.500-9.500"/>', star: '<path d="M11 5l1.900 5.100L18 12l-5.100 1.900L11 19l-1.900-5.100L4 12l5.100-1.900zM18.500 3.500v4M16.500 5.500h4"/>', way: '<circle cx="12" cy="12" r="8.500"/><path d="M15.500 8.500l-2 5-5 2 2-5z"/>', dots: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>', ok: '<path d="M5 12.500l4.500 4.500L19 7.500"/>', mix: '<path d="M4 7h3.500l9 10H20M4 17h3.500l2.500-2.800M14 9.600L16.500 7H20M17.500 4.500L20 7l-2.500 2.500M17.500 14.500L20 17l-2.500 2.500"/>', pen: '<path d="M5 19l1-4L16.500 4.500l3 3L9 18z"/>', after: '<path d="M4 6h10M4 11h10M4 16h6M15 13.500v6l5-3z"/>', man: '<circle cx="12" cy="8" r="3.500"/><path d="M5.500 20c.6-4 3-6 6.500-6s5.900 2 6.500 6"/>', bin: '<path d="M5 7h14M10 7V4.500h4V7M7 7l1 12.500h8L17 7"/>', tree: '<path d="M12 3l4.500 5.500h-2.500l4 5h-3l3.500 4.500h-13L9 13.500H6l4-5H7.500zM12 18v3"/>', wmin: '<path d="M5 12h14"/>', wmax: '<path d="M6 6h12v12H6z"/>', wback: '<path d="M5 9h10v10H5zM9 9V5h10v10h-4"/>', wclose: '<path d="M6 6l12 12M18 6 6 18"/>', scan: '<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M9 9h6v6H9z"/>', cup: '<path d="M4 9h12v6a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4zM16 10.500h1.500a2.500 2.500 0 0 1 0 5H16M8 3v2.500M12 3v2.500"/>', love: '<path d="M12 20S4 15 4 9.200A4.200 4.200 0 0 1 12 7a4.200 4.200 0 0 1 8 2.200C20 15 12 20 12 20z"/>', pumpkin: '<path d="M12 7C8 4.500 3.500 8 3.500 13S8 21 12 19.500C16 21 20.500 18 20.500 13S16 4.500 12 7zM12 7c0-2 .8-3.200 2.500-4"/><path d="M7.500 11.500l2.500 1.500M16.500 11.500L14 13M8 16l2 .8 2-.8 2 .8 2-.8"/>', eq: '<path d="M6 4v8M6 17v3M12 4v2M12 11v9M18 4v9M18 18v2"/><circle cx="6" cy="14.500" r="2.200"/><circle cx="12" cy="8.500" r="2.200"/><circle cx="18" cy="15.500" r="2.200"/>', home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>', find: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.500 4.500"/>', lib: '<path d="M5 4v16M10 4v16M15 4.500l4 15"/>', set: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>', heart: '<path d="M12 20S4 15 4 9.200A4.200 4.200 0 0 1 12 7a4.200 4.200 0 0 1 8 2.200C20 15 12 20 12 20z"/>', play: '<path d="M8 5l11 7-11 7z"/>', pause: '<path d="M8 6v12M16 6v12" stroke-width="4"/>', next: '<path d="M6 6l9 6-9 6zM18 6v12"/>', prev: '<path d="M18 6l-9 6 9 6zM6 6v12"/>', no: '<circle cx="12" cy="12" r="8"/><path d="M6.500 6.500l11 11"/>', down: '<path d="M6 9l6 6 6-6"/>', plus: '<path d="M12 5v14M5 12h14"/>', look: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>', kbd: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/>', box: '<path d="M4 8h16v12H4zM3 4h18v4H3zM10 12h4"/>', info: '<circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 8h.01"/>', vol: '<path d="M4 10v4h4l5 4V6L8 10zM17 9a4 4 0 0 1 0 6"/>', sync: '<path d="M4 11a8 8 0 0 1 14-4l2 2M20 4v5h-5M20 13a8 8 0 0 1-14 4l-2-2M4 20v-5h5"/>', dice: '<rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M8.500 8.500h.01M15.500 8.500h.01M12 12h.01M8.500 15.500h.01M15.500 15.500h.01" stroke-width="2.800"/>'};
 const LOGO = '<img class="mark" src="/web/logo.png" alt="">';
 const ic = (n, c = "") => `<svg class="i ${c}" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
 const b = (act, v, cls, html, label, off) => `<button data-a="${act}" data-v="${esc(v)}" class="${cls}"${label ? ` aria-label="${esc(label)}" title="${esc(label)}"` : ""}${off ? " disabled" : ""}>${html}</button>`;
@@ -410,6 +410,14 @@ const beat = '<i class="beat"><i></i><i></i><i></i></i>';
 const dots = t => b("song", t.id, "ib", ic("dots", "f"), L("Ещё"));
 const putB = t => { const on = has(list(view.to).tracks, t.id); return b("put", t.id, "ib " + (on ? "on" : ""), ic(on ? "ok" : "plus"), on ? L("Убрать из плейлиста") : L("Добавить в плейлист")); };
 const row1 = (t, act = "play", v = t.id, sub, more = "") => `<li class="tr ${t.id === cur?.track.id ? "on" : ""}">${b(act, v, "", (t.id === cur?.track.id ? `<span class="pic">${img(t)}${beat}</span>` : img(t)) + two(t, sub))}${more}${view.v === "find" && list(view.to) ? putB(t) : like(t) + dots(t)}</li>`;
+// Другу уходит название и ссылка: она открывается у всех, даже без Offloop
+async function share(t) {
+  const text = `${t.artist} - ${t.title}\n` + (t.link || "https://music.youtube.com/watch?v=" + t.id.replace(/^yt:/, ""));
+  if (phone) return phone.share(text);
+  await navigator.clipboard.writeText(text);
+  toast(L("Название и ссылка скопированы, вставь их в сообщение"));
+}
+const sendB = t => b("share", t.id, "ib", ic("send"), L("Поделиться"));
 const link = t => t.link?.startsWith("https://music.youtube.com/") ? `<a class="src" href="${esc(t.link)}" target="_blank" rel="noreferrer">${L("Открыть в YouTube Music")}</a>` : "";
 const found2 = by => (by || []).find(k => FIND[k]);
 const fans = n => n ? `. ${L("Слушателей:")} ${new Intl.NumberFormat(document.documentElement.lang, {notation: "compact"}).format(n)}` : "";
@@ -802,11 +810,11 @@ function songView() {
   if (!song) return;
   const {t, from, brief, facts: f, card: c, near} = song, on = has(S.liked, t.id), no = has(S.banned, t.id), mine = S.playlists.filter(p => has(p.tracks, t.id));
   const line = (act, icon, text, v = t.id) => b(act, v, "ln", ic(...icon) + text);
-  if (brief) return fill(dlg(), `<div class="np">${img(t)}${two(t)}${like(t)}</div>${line("one", ["play", "f"], L("Слушать"))}${line("later", ["after"], L("Включить следующей"))}${line("add", ["plus"], L("В плейлист"))}${line("aboutit", ["info"], L("О песне"))}${t.artist_id ? line("artist", ["man"], L("Артист"), t.artist_id) : ""}${from ? line("unput", ["bin"], L("Убрать из плейлиста")) : ""}${no ? line("unban", ["no"], L("Снова разрешить")) : line("banit", ["no"], L("Больше не включать"))}`);
+  if (brief) return fill(dlg(), `<div class="np">${img(t)}${two(t)}${like(t)}</div>${line("one", ["play", "f"], L("Слушать"))}${line("later", ["after"], L("Включить следующей"))}${line("add", ["plus"], L("В плейлист"))}${line("share", ["send"], L("Поделиться"))}${line("aboutit", ["info"], L("О песне"))}${t.artist_id ? line("artist", ["man"], L("Артист"), t.artist_id) : ""}${from ? line("unput", ["bin"], L("Убрать из плейлиста")) : ""}${no ? line("unban", ["no"], L("Снова разрешить")) : line("banit", ["no"], L("Больше не включать"))}`);
   const facts = [[L("Жанр"), f?.genres?.join(", ") || GENRE[t.genre]], [L("Длина"), fmt(t.duration)], [L("Сколько раз слушал"), c && !c.error && String(c.plays)], [L("Впервые"), c?.first && new Date(c.first * 1000).toLocaleDateString(document.documentElement.lang, {day: "numeric", month: "long", year: "numeric"})]].filter(x => x[1]);
   const quick = (act, icon, text, cls = "") => b(act, t.id, "qk " + cls, ic(...icon) + `<span>${text}</span>`);
   fill(dlg(), `${b("close", "", "ib shut", ic("wclose"), L("Закрыть"))}<div class="top">${img(t)}<div><h2>${esc(t.title)}</h2>${t.artist_id ? b("artist", t.artist_id, "who1", esc(t.artist)) : esc(t.artist)}<p class="m s">${esc([f?.album, f?.year].filter(Boolean).join(", "))}</p></div></div>
-    ${b("one", t.id, "btn", ic("play", "f") + L("Слушать"))}<div class="qks">${quick("later", ["after"], L("Следующей"))}${quick("like", ["heart", on ? "f" : ""], L("Любимое"), on ? "on" : "")}${quick("add", ["plus"], L("В плейлист"))}${no ? quick("unban", ["no"], L("Разрешить"), "on") : quick("banit", ["no"], L("Не включать"))}</div>
+    <div class="chips">${b("one", t.id, "btn", ic("play", "f") + L("Слушать"))}${b("share", t.id, "chip tall ico", ic("send") + L("Поделиться"))}</div><div class="qks">${quick("later", ["after"], L("Следующей"))}${quick("like", ["heart", on ? "f" : ""], L("Любимое"), on ? "on" : "")}${quick("add", ["plus"], L("В плейлист"))}${no ? quick("unban", ["no"], L("Разрешить"), "on") : quick("banit", ["no"], L("Не включать"))}</div>
     <dl>${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
     ${mine.length ? `<p class="m s">${L("Уже в плейлистах")}</p><div class="chips">${mine.map(p => b("pl", p.id, "chip", esc(p.name))).join("")}${from ? b("unput", t.id, "chip", L("Убрать из плейлиста")) : ""}</div>` : ""}
     <h2 class="hd2">${L("Похожие песни")}${near?.tracks?.length ? b("allnear", "", "m s", L("Включить все")) : ""}</h2>${!near ? load3 : near.tracks?.length ? `<ul>${near.tracks.slice(0, 6).map(x => `<li class="tr">${b("song", x.id, "", img(x) + two(x))}${b("one", x.id, "ib", ic("play", "f"), L("Слушать"))}</li>`).join("")}</ul>` : `<p class="empty">${esc(near.error || L("Сейчас ничего не нашлось. Попробуй позже."))}</p>`}<p class="s">${link(t)}</p>`);
@@ -875,9 +883,16 @@ async function google(what, body) {
   if (changed) { const {settings, history, ...rest} = await api("GET", "state"); Object.assign(S, rest); [S.liked, S.banned, ...S.playlists.map(p => p.tracks)].forEach(know); }
   render();
 }
+// Открыли приложение или медиатеку: сразу забрать то, что добавили на другом устройстве. На телефоне зовёт MainActivity
+let caughtUp = 0;
+function catchUp() {
+  if (!G?.on || G.busy || Date.now() - Math.max(G.last * 1000, caughtUp) < 60000) return;
+  caughtUp = Date.now();
+  google("sync").catch(() => {}).finally(watchGoogle);
+}
 function watchGoogle() { // пока ждём кода или идёт сверка, спрашиваем часто
   clearTimeout(gTimer);
-  gTimer = setTimeout(() => google().catch(() => {}).finally(watchGoogle), G?.code || G?.busy ? 2000 : view.sec === "goog" ? 5000 : 60000);
+  gTimer = setTimeout(() => google().catch(() => {}).finally(watchGoogle), G?.code || G?.busy || Date.now() - caughtUp < 20000 ? 2000 : view.sec === "goog" ? 5000 : 60000);
 }
 const when = t => new Date(t * 1000).toLocaleString(document.documentElement.lang, {day: "numeric", month: "long", hour: "2-digit", minute: "2-digit"});
 const out = (href, text) => `<a href="${href}" target="_blank" rel="noreferrer">${text}</a>`;
@@ -1123,7 +1138,7 @@ function render() {
   if (open) {
     loadAbout(t);
     backdrop($(".bg", full), t.art || blank(t));
-    fill($(".hd", full), `${b("full", "", "ib", ic("down"), L("Свернуть"))}<span class="m">${ctx ? playsFrom(list(ctx.p)) : found2(cur.by) ? why(cur) : cur.by?.includes("try") ? L("Эксперимент: понравится?") : cur.by?.includes("holiday") ? L("Праздничная песня") : L("Сейчас играет")}</span><span class="row0">${add(t)}</span>`);
+    fill($(".hd", full), `${b("full", "", "ib", ic("down"), L("Свернуть"))}<span class="m">${ctx ? playsFrom(list(ctx.p)) : found2(cur.by) ? why(cur) : cur.by?.includes("try") ? L("Эксперимент: понравится?") : cur.by?.includes("holiday") ? L("Праздничная песня") : L("Сейчас играет")}</span><span class="row0">${sendB(t)}${add(t)}</span>`);
     if (fill($(".art", full), `<img class="cover" src="${esc((t.art || blank(t)).replace("=w480-h480", "=w800-h800"))}" data-id="${esc(t.id)}" alt="">`) && full.on) swap($(".cover", full));
     fill($(".tt", full), `<div class="row"><div>${name}</div>${like(t)}</div>`);
     fill($(".con", full), bar() + ctl(eqB()) + (kind === "pc" ? `<div class="vol">${ic("vol")}<input type="range" data-t="vol" min="0" max="100" aria-label="${L("Громкость")}"></div>` : ""));
@@ -1156,7 +1171,7 @@ function tick() {
   drawCurve();
 }
 let tt;
-function toast(m) { clearTimeout(tt); const e = $("#toast"); e.textContent = m; e.hidden = false; tt = setTimeout(() => e.hidden = true, 3500); }
+function toast(m) { clearTimeout(tt); const e = $("#toast"); e.textContent = m; e.hidden = false; if (e.showPopover) { e.hidePopover(); e.showPopover(); } tt = setTimeout(() => e.hidden = true, 3500); } // popover: поверх открытых окон
 
 // ---------- окна
 const dlg = () => $("#dlg");
@@ -1194,7 +1209,7 @@ async function mark(kind, t, on) {
   await api(on ? "PUT" : "DELETE", `marks/${kind}/${encodeURIComponent(t.id)}`);
 }
 const ACT = {
-  go(v) { view.to = null; setTimeout(() => $$(`nav [data-v="${v}"] .i`).forEach(pop)); view.v = v; view.full = false; view.sec = ""; rec = null; if (v === "find" && view.genre) { view.genre = ""; view.list = null; found.lists = []; } if (v === "find") loadStyles(); if (v === "lib" || v === "home") loadLibrary(); if (v === "set") loadTaste(); },
+  go(v) { view.to = null; setTimeout(() => $$(`nav [data-v="${v}"] .i`).forEach(pop)); view.v = v; view.full = false; view.sec = ""; rec = null; if (v === "find" && view.genre) { view.genre = ""; view.list = null; found.lists = []; } if (v === "find") loadStyles(); if (v === "lib" || v === "home") loadLibrary(); if (v === "lib") catchUp(); if (v === "set") loadTaste(); },
   pl(v) { shutSong(); view.v = "pl"; view.p = +v; view.to = null; plMore = {id: null}; },
   clr(v) { const e = $(`[data-t=${v}]`); e.value = ""; e.dispatchEvent(new Event("input", {bubbles: true})); e.focus(); }, // курсор остаётся: можно сразу искать следующее
   sort() { const l = ["own", "name", "who", "new"]; view.sort = l[(l.indexOf(view.sort) + 1) % l.length]; },
@@ -1209,7 +1224,7 @@ const ACT = {
     dlg().showModal(); $("input", dlg()).select();
   },
   put: v => setItem(list(view.to), v), fit: v => setItem(list(view.p), v).then(() => { plMore.tracks = plMore.tracks.filter(t => t.id !== v); }), unput: v => { const p = list(song.from); shutSong(); return setItem(p, v); },
-  song: v => openSong(v), aboutit() { song.brief = false; songLoad(song); }, one(v) { shutSong(); return start(T.get(v)); },
+  song: v => openSong(v), share(v) { const t = T.get(v); if (song?.brief) shutSong(); return share(t); }, aboutit() { song.brief = false; songLoad(song); }, one(v) { shutSong(); return start(T.get(v)); },
   later(v) { const t = T.get(v); shutSong(); soon.push(t); toast(`${L("Следующей сыграет «")}${t.title}${L("»")}`); if (!cur?.play) return forward(); },
   queue() { view.card = "next"; view.full = true; },
   jump(v) { const [t] = soon.splice(v, 1); return start(t, {c: ctx}); },
@@ -1414,6 +1429,7 @@ setInterval(() => {
 addEventListener("pagehide", () => { saveSpot(); finish(); });
 $("#scan").addEventListener("close", scanOff);
 dlg().addEventListener("close", () => { if (dlg().open) return; song = null; if (dlg().className === "upd") upLater = U.version; });
+addEventListener("focus", catchUp);
 addEventListener("focus", () => { if (Date.now() - upSeen > 60000) opened(); });
 dlg().addEventListener("click", e => { if (e.target === dlg() && song) dlg().close(); }); // щелчок мимо карточки
 $("#hi").addEventListener("cancel", e => { e.preventDefault(); act("hi", -1); });

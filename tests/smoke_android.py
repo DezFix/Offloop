@@ -174,6 +174,10 @@ def main(apk):
     time.sleep(2)
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
     wait("кнопка «Назад» закрывает плеер", lambda: page.js("!view.full"), 10)
+    page.js("act('share', cur.track.id)")
+    wait("системное окно «Поделиться»", lambda: "ChooserActivity" in adb("shell", "dumpsys", "activity", "activities"), 20)
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    time.sleep(2)
 
     # обновление: отдаём системе этот же APK, она должна поставить его поверх, не тронув данные
     adb("shell", "appops", "set", APP, "REQUEST_INSTALL_PACKAGES", "allow")
