@@ -1089,6 +1089,14 @@ function eqView() {
 // ---------- отрисовка: меняем только те части, где что-то изменилось
 const small = matchMedia("(max-width:760px)"), light = matchMedia("(prefers-color-scheme:light)");
 const onNav = k => view.v === k || (k === "lib" && view.v === "pl") || (view.v === "mix" && k === view.mixFrom) ? "on" : "";
+// Стрелка «Наверх» появляется, когда ушли от начала дальше, чем на экран
+function upView() {
+  const m = $("main"), x = $(".totop"), r = m.getBoundingClientRect();
+  x.hidden = m.scrollTop < m.clientHeight;
+  x.style.left = r.left + r.width / 2 + "px"; x.style.top = r.bottom - 58 + "px";
+}
+document.addEventListener("scroll", e => { if (e.target.tagName === "MAIN") upView(); }, true);
+addEventListener("resize", () => { if ($(".totop")) upView(); });
 function fill(e, html) {
   if (!e || e.html === html) return false;
   const f = document.activeElement, inside = e.contains(f) && f.dataset.a !== undefined ? `[data-a="${CSS.escape(f.dataset.a)}"][data-v="${CSS.escape(f.dataset.v)}"]` : null;
@@ -1097,6 +1105,7 @@ function fill(e, html) {
   return true;
 }
 let pageKey = "", shown = "";
+const UP = () => b("totop", "", "totop", ic("down", "turn"), L("Наверх"));
 const FULL = () => `<div class="full" role="dialog" aria-label="${L("Песня")}" hidden><div class="bg"></div><div class="hd"></div><div class="two"><section class="lft"><div class="art"></div><div class="tt"></div><div class="con"></div><div class="one"></div></section><section class="rgt"><div class="tabc"></div><div class="panel"></div></section></div></div>`;
 function render() {
   if (!S) return;
@@ -1105,18 +1114,20 @@ function render() {
   d.dataset.theme = cfg.theme === "auto" ? (light.matches ? "light" : "dark") : cfg.theme; d.dataset.hot = cfg.hot; if (cfg.hot === "logo") d.style.removeProperty("--hot"); else d.style.setProperty("--hot", cfg.hot);
   if (app.dataset.kind !== kind) {
     app.dataset.kind = kind; pageKey = "";
-    app.innerHTML = kind === "pc" ? `<div class="body"><nav class="side" aria-label="${L("Разделы")}"></nav><main class="scroll"></main><aside class="right" aria-label="${L("Сейчас играет")}"><div class="rart"></div><div class="nm"></div><h3>${L("Дальше")}</h3><div class="nx"></div></aside></div>` + FULL() + '<footer class="dock"><div class="np"></div><div class="mid"></div><div class="vol"></div></footer>' : `<main class="scroll"></main><div class="mini"></div><nav class="tabs" aria-label="${L("Разделы")}"></nav>` + FULL();
+    app.innerHTML = kind === "pc" ? `<div class="body"><nav class="side" aria-label="${L("Разделы")}"></nav><main class="scroll"></main><aside class="right" aria-label="${L("Сейчас играет")}"><div class="rart"></div><div class="nm"></div><h3>${L("Дальше")}</h3><div class="nx"></div></aside></div>` + UP() + FULL() + '<footer class="dock"><div class="np"></div><div class="mid"></div><div class="vol"></div></footer>' : `<main class="scroll"></main><div class="mini"></div><nav class="tabs" aria-label="${L("Разделы")}"></nav>` + UP() + FULL();
     app.insertAdjacentHTML("beforeend", EQP());
   }
   app.className = `${kind} ${cfg.size} ${cfg.right ? "" : "noright"} ${playing ? "playing" : "paused"} ${calm() ? "calm" : ""}`;
   if (view.v === "pl" && !list(view.p)) view.v = "lib";
   const main = $("main"), key = [view.v, view.tab, view.p, view.sec, view.v === "artist" ? view.artist?.id : "", view.v === "album" ? view.album.id : ""].join(), top = key === pageKey ? main.scrollTop : 0;
-  if (fill(main, PAGE[view.v]()) || key !== pageKey) main.scrollTop = top;
+  const redrawn = fill(main, PAGE[view.v]()) || key !== pageKey;
   if (key !== pageKey) rise(main.children);
   pageKey = key;
   if (view.v === "pl" && $("[data-t=plr]")) { const q = $("[data-t=plq]"); if (q.value !== view.plq && document.activeElement !== q) q.value = view.plq; fill($("[data-t=plr]"), plRows()); }
   songView();
   if (view.v === "find") { const q = $("[data-t=q]"); if (q.value !== view.q && document.activeElement !== q) q.value = view.q; fill($("[data-t=res]"), results()); }
+  if (redrawn) main.scrollTop = top; // только когда списки уже на месте: пустую страницу прокручивать некуда
+  upView();
   const t = cur?.track, name = t ? `<b class="el big1">${esc(t.title)}</b><span class="el m">${esc(t.artist)}</span>` : `<b class="el big1">${L("Ничего не играет")}</b><span class="m">${L("Нажми «Удиви меня»")}</span>`;
   const art = t ? b("full", "", "open", img(t), L("Открыть песню")) : `<span class="noart huge">${LOGO}</span>`;
   const full = $(".full"), open = !!(view.full && t), from = $(kind === "pc" && cfg.right ? ".rart img" : ".np img")?.getBoundingClientRect();
@@ -1134,7 +1145,7 @@ function render() {
     if (t) fill(mini, `${b("full", "", "np", img(t) + two(t), `${L("Открыть плеер:")} ` + t.title)}${like(t)}${playB()}${b("next", "", "ib", ic("next", "f"), L("Следующая"))}<i data-t="line"></i>`);
     fill($(".tabs"), NAV.map(n => b("go", n[0], onNav(n[0]), ic(n[0]) + n[1])).join(""));
   }
-  $$(kind === "pc" ? ".body,.dock" : "main,.mini,.tabs").forEach(e => e.inert = open);
+  $$(kind === "pc" ? ".body,.dock,.totop" : "main,.mini,.tabs,.totop").forEach(e => e.inert = open);
   if (open) {
     loadAbout(t);
     backdrop($(".bg", full), t.art || blank(t));
@@ -1224,7 +1235,7 @@ const ACT = {
     dlg().showModal(); $("input", dlg()).select();
   },
   put: v => setItem(list(view.to), v), fit: v => setItem(list(view.p), v).then(() => { plMore.tracks = plMore.tracks.filter(t => t.id !== v); }), unput: v => { const p = list(song.from); shutSong(); return setItem(p, v); },
-  song: v => openSong(v), share(v) { const t = T.get(v); if (song?.brief) shutSong(); return share(t); }, aboutit() { song.brief = false; songLoad(song); }, one(v) { shutSong(); return start(T.get(v)); },
+  totop() { $("main").scrollTo({top: 0, behavior: calm() ? "auto" : "smooth"}); }, song: v => openSong(v), share(v) { const t = T.get(v); if (song?.brief) shutSong(); return share(t); }, aboutit() { song.brief = false; songLoad(song); }, one(v) { shutSong(); return start(T.get(v)); },
   later(v) { const t = T.get(v); shutSong(); soon.push(t); toast(`${L("Следующей сыграет «")}${t.title}${L("»")}`); if (!cur?.play) return forward(); },
   queue() { view.card = "next"; view.full = true; },
   jump(v) { const [t] = soon.splice(v, 1); return start(t, {c: ctx}); },

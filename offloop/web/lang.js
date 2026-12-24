@@ -293,6 +293,7 @@ const EN = {
   "Следующая": "Next",
   "Позиция в песне": "Position in the song",
   "Поделиться": "Share",
+  "Наверх": "Back to top",
   "Название и ссылка скопированы, вставь их в сообщение": "Song name and link copied, paste them into a message",
   "Открыть в YouTube Music": "Open in YouTube Music",
   "Эксперимент: другой жанр": "Experiment: another genre",

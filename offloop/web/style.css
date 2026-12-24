@@ -299,3 +299,4 @@ input[data-t=seek]::-moz-range-track,input[data-t=vol]::-moz-range-track{backgro
 #bar .mark{width:20px} #bar span{flex:1} #bar button{width:46px;height:36px;display:grid;place-items:center;color:var(--mute);border-radius:0;-webkit-app-region:no-drag;app-region:no-drag} #bar button:hover{background:var(--hover);color:var(--text)} #bar .x:hover{background:#d9304c;color:#fff} #bar .i{width:16px;height:16px}
 #bar .edge{position:absolute;inset:0 0 auto;height:4px;cursor:ns-resize;-webkit-app-region:no-drag;app-region:no-drag}
 .desk body{display:flex;flex-direction:column} .desk #app{height:auto;flex:1;min-height:0} .desk .pc .logo{display:none}
+.totop{position:fixed;z-index:1;translate:-50% 0;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--mini);color:var(--text);border:1px solid var(--line);box-shadow:0 6px 20px rgb(0 0 0/.35)} .totop:hover{background:var(--hover)} .totop .turn{transform:rotate(180deg)}
