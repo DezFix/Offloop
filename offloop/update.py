@@ -13,6 +13,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 import requests
@@ -25,6 +26,7 @@ LATEST = "https://api.github.com/repos/DezFix/Offloop/releases/latest"
 FILES = "https://github.com/DezFix/Offloop/releases/download/"
 NAMES = {"exe": "Offloop-Setup-{}.exe", "apk": "Offloop-{}.apk"}
 EVERY = 6 * 3600
+OPENED = 3600  # приложение открыли: спрашиваем снова, если прошёл час
 BIGGEST = 300 * 1024 * 1024
 
 
@@ -46,11 +48,12 @@ class Updater:
         self.lock, self.wake = threading.Lock(), threading.Event()
         self.found: dict | None = None
         self.stage, self.progress, self.error, self.restart = "", 0, "", False
+        self.asked, self.at = False, 0.0  # спросили ли GitHub и когда
 
     def state(self) -> dict:
         f = self.found or {}
         return {"on": bool(self.kind), "kind": self.kind, "version": f.get("version"), "size": f.get("size", 0),
-                "stage": self.stage, "progress": self.progress, "error": self.error}
+                "stage": self.stage, "progress": self.progress, "error": self.error, "asked": self.asked}
 
     @property
     def file(self) -> Path:
@@ -122,18 +125,27 @@ class Updater:
         finally:
             self.lock.release()
 
+    def opened(self) -> None:
+        """Приложение открыли или вернулись в него. На телефоне оно живёт в фоне, и поток мог давно не спрашивать."""
+        if self.asked and time.time() - self.at > OPENED:
+            self.asked = False
+            self.wake.set()
+
     def run(self, allowed) -> None:
         """Запасной поток: ищет обновления, пока это разрешено в настройках."""
         while True:
             try:
+                self.at = time.time()
                 if allowed():
                     self.check()
+                    self.asked = True
                     if self.found and self.kind == "exe":  # телефон не тратит мобильный интернет без спроса
                         self.fetch()
             except Offline as e:
                 log.info("GitHub не ответил про обновления: %s", e)
             except Exception:  # поток один на всё время работы
                 log.exception("Сбой проверки обновлений")
+            self.asked = True
             self.wake.wait(EVERY)
             self.wake.clear()
 

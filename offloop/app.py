@@ -47,10 +47,6 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
     youtube, info = youtube or YouTube(), info or Info()
     google = google or Google(store)
     updater, desktop = updater or Updater(Path(store.path).parent), desktop or Desktop()
-    if background:
-        threading.Thread(target=google.run, daemon=True).start()
-        if updater.kind:
-            threading.Thread(target=updater.run, args=(lambda: settings()["updates"],), daemon=True).start()
     web = Path(__file__).parent / "web"
     filling, guard, festive_guard = threading.Lock(), threading.Lock(), threading.Lock()
     exploring: dict[str, threading.Lock] = {}
@@ -768,6 +764,8 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
     def update_do(what):
         if what == "check":
             updater.check()
+        elif what == "open":
+            updater.opened()
         elif what == "get" and background:
             threading.Thread(target=updater.fetch, daemon=True).start()
         elif what == "get":
@@ -832,4 +830,9 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
         store.save_settings(seen)  # приветствие и просьбу о поддержке показываем один раз
         return jsonify(settings=settings())
 
+    # в самом конце: потокам нужно всё, что объявлено выше
+    if background:
+        threading.Thread(target=google.run, daemon=True).start()
+        if updater.kind:
+            threading.Thread(target=updater.run, args=(lambda: settings()["updates"],), daemon=True).start()
     return app

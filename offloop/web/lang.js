@@ -2,6 +2,8 @@
 // Перевод интерфейса. Ключ: русский текст из app.js и ответов сервера. Без перевода остаётся русский.
 // Полноту проверяет tests/test_lang.py.
 const EN = {
+  "Сейчас стоит:": "You have:",
+  "Что нового": "What’s new",
   "Малоизвестные артисты и новинки, которых ты ещё не слышал": "Little-known artists and new releases you haven’t heard yet",
   "Играют малоизвестные артисты и новинки вперемешку": "Playing little-known artists and new releases, mixed",
   "Включить открытия": "Play discoveries",

@@ -62,22 +62,35 @@ if (desk) {
 }
 
 // ---------- обновление приложения (offloop/update.py)
-let U = {}, upTimer, upNow = false, upLater = "";
+let U = {}, upTimer, upNow = false, upLater = "", upSeen = 0;
 async function askUpdate(what) {
   U = await api(what ? "POST" : "GET", "update" + (what ? "/" + what : ""));
   clearTimeout(upTimer);
-  if (U.on) upTimer = setTimeout(() => askUpdate().catch(() => {}), U.stage === "loading" ? 700 : 600000);
+  if (U.on) upTimer = setTimeout(() => askUpdate().catch(() => {}), U.stage === "loading" ? 700 : U.asked ? 600000 : 1500); // GitHub ещё не ответил: ждём
   if (upNow && U.stage === "ready") { upNow = false; installUpdate(); }
   if (U.error) upNow = false;
-  render();
+  render(); upOffer();
+}
+function opened() { upSeen = Date.now(); return askUpdate("open").catch(() => {}); } // приложение открыли или вернулись в него
+// Окно по центру. Только сразу после входа: посреди работы хватает полоски на главной
+function upOffer() {
+  const d = dlg(), shown = d.open && d.className === "upd";
+  if (!U.version) { if (shown) d.close(); return; }
+  if (!shown) {
+    if (upLater === U.version || Date.now() - upSeen > 60000 || d.open || $("#scan").open || view.step >= 0 || document.activeElement?.matches("input:not([type=range])")) return;
+    song = null; d.className = "upd"; d.html = "";
+    d.innerHTML = `${LOGO}<h2>${L("Вышла новая версия:")} ${esc(U.version)}</h2><p class="m s">${L("Сейчас стоит:")} ${esc(S.version)}. ${out(`https://github.com/DezFix/Offloop/releases/tag/v${esc(U.version)}`, L("Что нового"))}</p><p class="m upt" role="status"></p><div class="ft"></div>`;
+    d.showModal();
+  }
+  fill($(".upt", d), U.error ? esc(L(U.error)) : upText()); fill($(".ft", d), upB() + b("close", "", "chip tall", L("Позже")));
 }
 async function installUpdate() {
   const r = await api("POST", "update/install").catch(sayError);
   if (phone && r) { toast(r.path ? L("Обновляю. Offloop закроется, потом открой его снова") : L("Обновление не поставилось")); if (r.path) phone.install(r.path); }
 }
 const upText = () => U.stage === "loading" ? `${L("Скачиваю…")} ${U.progress} %` : U.stage === "ready" && !phone ? L("Установится само, когда выйдешь из Offloop.") : `${L("Размер:")} ${Math.round(U.size / 1048576)} ${L("МБ")}`;
-const upB = () => b("upgo", "", "btn", L("Обновить"), "", U.stage === "loading");
-const upCard = () => !U.version || upLater === U.version || (U.stage === "loading" && !upNow) ? "" : `<div class="ask"><div><b>${L("Вышла новая версия:")} ${esc(U.version)}</b><p class="m s">${upText()}</p></div><div class="chips">${upB()}${b("uplater", "", "chip tall", L("Позже"))}</div></div>`;
+const upB = () => b("upgo", "", "btn", L("Обновить"), "", U.stage === "loading" && upNow);
+const upCard = () => !U.version ? "" : `<div class="ask"><div><b>${L("Вышла новая версия:")} ${esc(U.version)}</b><p class="m s">${upText()}</p></div><div class="chips">${upB()}</div></div>`;
 
 // ---------- состояние
 let S = null, cfg = {}, cur = null, nxt = null, picking = null, pickError = null, peek = false, ctx = null;
@@ -1280,7 +1293,7 @@ const ACT = {
   gen(v) { const l = cfg.off; return change({off: l.includes(v) ? l.filter(x => x !== v) : [...l, v]}).then(() => { refresh(); return pick(); }); },
   sec(v) { if (!v) loadTaste(); view.v = "set"; view.full = false; view.sec = v; rec = null; if (v === "goog") google().then(watchGoogle).catch(sayError); if (v === "wow") api("GET", "taste").then(r => { taste = r; render(); $$(".me .bars i, .learn i").forEach((e, i) => move(e, [{transform: "scaleX(0)"}, {transform: "none"}], 600, i * 70)); }).catch(() => {}); },
   win(v) { api("POST", "window/" + v).then(() => setTimeout(askWindow, 200)).catch(() => {}); },
-  upgo() { upNow = true; return askUpdate(U.stage === "ready" ? "" : "get"); }, uplater() { upLater = U.version; },
+  upgo() { upNow = true; return askUpdate(U.stage === "ready" ? "" : "get"); },
   async upcheck() { await askUpdate("check"); if (!U.version) toast(L("У тебя последняя версия")); },
   gkey() { editKey = !editKey; },
   scan() { scan(); }, noscan() { scanOff(); },
@@ -1392,7 +1405,8 @@ setInterval(() => {
 }, 1000);
 addEventListener("pagehide", finish);
 $("#scan").addEventListener("close", scanOff);
-dlg().addEventListener("close", () => { if (!dlg().open) song = null; });
+dlg().addEventListener("close", () => { if (dlg().open) return; song = null; if (dlg().className === "upd") upLater = U.version; });
+addEventListener("focus", () => { if (Date.now() - upSeen > 60000) opened(); });
 dlg().addEventListener("click", e => { if (e.target === dlg() && song) dlg().close(); }); // щелчок мимо карточки
 $("#hi").addEventListener("cancel", e => { e.preventDefault(); act("hi", -1); });
 small.addEventListener("change", render); light.addEventListener("change", render);
@@ -1405,7 +1419,7 @@ small.addEventListener("change", render); light.addEventListener("change", rende
     render(); media();
     if (desk) askWindow();
     google().then(watchGoogle).catch(() => {});
-    setTimeout(() => askUpdate().catch(() => {}), 6000);
+    setTimeout(opened, 1500);
     await pick(); refresh();
   } catch (e) { $("#app").innerHTML = `<p class="empty" style="padding:40px">${esc(e.message)}</p>`; }
 })();

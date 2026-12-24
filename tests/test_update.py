@@ -92,6 +92,51 @@ def test_strange_answer_is_offline(tmp_path):
         make(tmp_path, hub).check()
 
 
+def test_window_learns_when_github_has_answered(tmp_path, monkeypatch):
+    u, waits = make(tmp_path, Hub(), "apk"), []
+
+    class Stop(BaseException):
+        pass
+
+    def wait(_):
+        waits.append(u.state()["asked"])
+        raise Stop
+
+    monkeypatch.setattr(u.wake, "wait", wait)
+    assert u.state()["asked"] is False
+    u.opened()  # ещё не спросили ни разу: поток и так спросит
+    assert not u.wake.is_set()
+    for allowed in (True, False):
+        with pytest.raises(Stop):
+            u.run(lambda: allowed)
+    assert waits == [True, True]
+    u.opened()
+    assert u.asked and not u.wake.is_set()  # спрашивали только что
+    u.at -= update.OPENED + 1
+    u.opened()
+    assert not u.asked and u.wake.is_set()
+
+
+def test_search_may_start_at_once(tmp_path, monkeypatch):
+    """Поток обновлений мог обогнать create_app, упасть и замолчать на шесть часов."""
+
+    class Now:
+        def __init__(self, target, args=(), daemon=None):
+            self.start = lambda: target(*args)
+
+    class Quiet:
+        kind, seen = "apk", []
+
+        def run(self, allowed=lambda: None):
+            self.seen.append(allowed())
+
+    store = Store(tmp_path / "t.db")
+    monkeypatch.setattr("offloop.app.threading.Thread", Now)
+    create_app(store, google=Quiet(), updater=Quiet())
+    assert Quiet.seen == [None, True]
+    store.close()
+
+
 def test_http(tmp_path):
     store, head = Store(tmp_path / "t.db"), {"X-Offloop": "1"}
     http = create_app(store, background=False).test_client()
