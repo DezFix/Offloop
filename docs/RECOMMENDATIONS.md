@@ -1,14 +1,16 @@
-# Как выбирается следующая песня
+# How the next song is chosen
 
-Версия 0.3. Старый «алгоритм разности» убран: он прыгал между стилями.
+**English** · [Русский](RECOMMENDATIONS.ru.md)
 
-1. **Опора.** Следующая песня похожа не на одну последнюю, а на весь заход. Песня, которую включил человек, держит тон. Пропущенные отталкивают. После перерыва в 6 часов опора: любимые песни.
-2. **Похожесть** берём из радио YouTube Music: чем выше в списке, тем ближе.
-3. **Вкус.** Дослушал +0,4, в любимое +1, пропустил в первые 30 секунд -0,3, запретил -1. Реакция действует на артиста, жанр и соседние песни, за 45 дней слабеет вдвое.
-4. **Эксперимент.** Первые 8 реакций только похожее. Потом иногда песня другого жанра: редко 5 %, иногда 13 %, часто 28 %. «Сам» (по умолчанию): от 4 до 35 % по реакциям на прошлые эксперименты. Удачные эксперименты учащаются, неудачные редеют, подряд и сразу после пропуска их не бывает.
-5. **Запасная песня.** Сервер сразу готовит вторую, на случай пропуска текущей.
-6. **Без повторов.** Прозвучавшее не возвращается (срок можно изменить), артист отдыхает 8 песен.
-7. **Праздники.** Песни берём из плейлистов YouTube Music по запросам из `youtube.py`, чаще звучат те, что есть в нескольких. Повтор только когда прозвучали все. Прослушивания на вкус не влияют, новогодние и хэллоуинские песни в обычный подбор не попадают.
-8. **Открытия.** «Малоизвестное»: артисты, похожие на любимых, до 500 тысяч слушателей в месяц, по 3 песни. Если рядом одни звёзды, идём ещё на шаг. «Новинки»: синглы этого года от любимых и похожих артистов, при нехватке ещё общая страница новинок. Песни идут подряд, без повторов, реакции учитываются во вкусе. Общие новинки в обычный подбор попадают, только если понравились.
+Version 0.3. The old "difference algorithm" is gone: it jumped between styles.
 
-Код: `offloop/core.py`, праздники: `offloop/holidays.py`, открытия: `offloop/finds.py`.
+1. **Anchor.** The next song is similar not just to the last one but to the whole session. A song you started yourself sets the tone. Skipped songs push away. After a break of 6 hours, liked songs become the anchor.
+2. **Similarity** comes from YouTube Music radio: the higher in the list, the closer.
+3. **Taste.** Finished +0.4, liked +1, skipped in the first 30 seconds -0.3, banned -1. A reaction affects the artist, the genre and neighboring songs, and halves in 45 days.
+4. **Experiment.** Only similar songs for the first 8 reactions. Then sometimes a song of another genre: rarely 5%, sometimes 13%, often 28%. **Auto** (the default): from 4 to 35%, depending on reactions to past experiments. Good experiments become more frequent and bad ones rarer. They never come in a row or right after a skip.
+5. **Spare song.** The server prepares a second song at once, in case the current one is skipped.
+6. **No repeats.** Played songs do not come back (the period can be changed), an artist rests for 8 songs.
+7. **Holidays.** Songs come from YouTube Music playlists found with the queries in `youtube.py`. Those that are in several playlists play more often. A repeat happens only when all have played. Listening does not affect taste, and New Year and Halloween songs do not get into the usual selection.
+8. **Discoveries.** "Little-known": artists similar to your favorites with up to 500 thousand listeners a month, 3 songs each. If there are only stars nearby, we go one step further. "New": this year's singles from favorite and similar artists, plus the general page of new releases if there are not enough. Songs play in a row without repeats, and reactions count towards taste. General new releases get into the usual selection only if you liked them.
+
+Code: `offloop/core.py`, holidays: `offloop/holidays.py`, discoveries: `offloop/finds.py`.

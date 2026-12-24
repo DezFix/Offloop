@@ -1,139 +1,141 @@
-# Архитектура
+# Architecture
 
-## Общая схема
+**English** · [Русский](ARCHITECTURE.ru.md)
+
+## Overview
 
 ```mermaid
 flowchart LR
-  subgraph Одно устройство: ПК или телефон
-    W[Окно приложения] --> F[Flask на 127.0.0.1]
-    F --> C[Алгоритм]
+  subgraph D["One device: PC or phone"]
+    W[App window] --> F[Flask on 127.0.0.1]
+    F --> C[Algorithm]
     F --> DB[(SQLite)]
   end
-  F -->|поиск, похожие, звук| Y[YouTube Music]
-  F -->|альбом, год, текст| I[Deezer, LRCLIB]
-  F <-->|плейлисты и любимое, по желанию| G[YouTube Data API]
-  W -->|обложки| Y
+  F -->|search, similar, audio| Y[YouTube Music]
+  F -->|album, year, lyrics| I[Deezer, LRCLIB]
+  F <-->|playlists and liked songs, optional| G[YouTube Data API]
+  W -->|covers| Y
 ```
 
-Offloop на ПК и на телефоне: **два самостоятельных приложения**. Напрямую они не связаны. У каждого своя история и настройки, а плейлисты и любимое можно сверять через аккаунт Google. Настройки можно перенести файлом.
+Offloop on the PC and on the phone are two separate apps. They are not connected directly. Each has its own history and settings, and playlists and liked songs can be synced through a Google account. Settings can be moved as a file.
 
-Код при этом общий. Внутри каждого приложения Flask работает только для своего окна и слушает `127.0.0.1`. Звук идёт через локальный сервер: он получает адрес у YouTube и передаёт песню частями элементу `<audio>`. Два таких элемента дают плавный переход, Web Audio отвечает за эквалайзер и выравнивание громкости.
+The code is shared. Inside each app Flask works only for its own window and listens on `127.0.0.1`. Audio goes through the local server: it gets the address from YouTube and passes the song in parts to an `<audio>` element. Two such elements give a crossfade, Web Audio handles the equalizer and equal loudness.
 
-## Звук
+## Audio
 
-Цепочка Web Audio: своя громкость каждой песни → запас громкости → срез низких → 10 полос → срез высоких → ширина стерео → сглаживание → ограничитель → динамики. Громкость песни (LUFS) измерил сам YouTube, сервер берёт её из ответа `player` и помнит 30 дней. Плеер приводит все песни к -14 LUFS, усиливает не больше чем на 9 дБ. Запас считается по самой высокой точке кривой, чтобы поднятые полосы не хрипели.
+Web Audio chain: own gain of each song → headroom → low cut → 10 bands → high cut → stereo width → smoothing → limiter → speakers. The loudness of a song (LUFS) is measured by YouTube itself, the server takes it from the `player` answer and remembers it for 30 days. The player brings all songs to -14 LUFS and boosts by no more than 9 dB. Headroom is counted from the highest point of the curve so that raised bands do not distort.
 
-Если песня не открылась, плеер повторяет попытку с того же места, затем берёт следующую. Кнопки на экране блокировки и гарнитуре работают через Media Session API, на Android через `MusicService`.
+If a song does not open, the player retries from the same place and then takes the next one. Buttons on the lock screen and headset work through the Media Session API, on Android through `MusicService`.
 
-## Стек
+## Stack
 
-| Часть | Выбор | Почему |
+| Part | Choice | Why |
 |---|---|---|
-| Сервер | Python 3.12+, Flask, Waitress | Просил автор, работает на Windows |
-| База | SQLite из стандартной библиотеки | Один файл, меньше зависимостей для телефона |
-| Сеть | requests | Свои сертификаты, работает и на Android |
-| Интерфейс | HTML, CSS, JavaScript без сборки | Проще вклад в проект |
-| Окно на ПК | pywebview | Легче Electron, остаёмся на Python |
-| Тесты | pytest, без сети | Быстро и одинаково у всех |
+| Server | Python 3.12+, Flask, Waitress | The author's choice, works on Windows |
+| Database | SQLite from the standard library | One file, fewer dependencies for the phone |
+| Network | requests | Its own certificates, works on Android too |
+| Interface | HTML, CSS, JavaScript without a build | Easier to contribute |
+| PC window | pywebview | Lighter than Electron, stays in Python |
+| Tests | pytest, no network | Fast and the same for everyone |
 
-Все обязательные зависимости написаны на чистом Python. Это условие для сборки под телефон, новые добавляем только с такой проверкой.
+All required dependencies are written in pure Python. This is a condition for the phone build, new ones are added only after this check.
 
-## Телефон
+## Phone
 
-Отдельное приложение для Android: Chaquopy запускает тот же Python внутри APK, экран показывает WebView. Компьютер не нужен. Своего кода для Android немного:
+A separate Android app: Chaquopy runs the same Python inside the APK, and WebView shows the screen. No computer is needed. There is little Android code of our own:
 
-- `MainActivity`: запускает Python, показывает страницу, открывает и сохраняет файлы;
-- `MusicService`: держит музыку в фоне, показывает её в шторке и на экране блокировки, слушает кнопки гарнитуры.
+- `MainActivity`: starts Python, shows the page, opens and saves files;
+- `MusicService`: keeps music in the background, shows it in the notification shade and on the lock screen, listens to headset buttons.
 
-Страница говорит с телефоном через `OffloopPhone` (`tellPhone` в `app.js`). На ПК этого объекта нет, и страница работает как обычно.
+The page talks to the phone through `OffloopPhone` (`tellPhone` in `app.js`). There is no such object on the PC, and the page works as usual.
 
-Если на каких-то телефонах WebView всё же замолчит в фоне, играть будем через ExoPlayer, экран и алгоритм не изменятся.
+If WebView goes silent in the background on some phones, we will play through ExoPlayer, the screen and algorithm will not change.
 
-iPhone пока не планируем: для сборки нужен Mac, для установки нужен аккаунт разработчика Apple.
+iPhone is not planned for now: building needs a Mac, installing needs an Apple developer account.
 
 ## Google
 
-Вход по коду (OAuth для устройств с ограниченным вводом): он одинаков на ПК и телефоне и не требует адреса возврата. Сверка трёхсторонняя: таблица `google_base` помнит, что было одинаковым в прошлый раз, поэтому понятно, где песню добавили, а где убрали. Подробнее: [GOOGLE.md](GOOGLE.md).
+Sign-in by code (OAuth for limited-input devices): it is the same on the PC and phone and needs no return address. Syncing is three-way: the `google_base` table remembers what was the same last time, so it is clear where a song was added and where it was removed. More: [Google sync](GOOGLE.md).
 
-## Перевод
+## Translation
 
-Надписи в `app.js` обёрнуты в `L("…")`, перевод лежит в `lang.js`. Сервер отвечает по-русски, страница переводит ответ тем же словарём. Полноту проверяет `tests/test_lang.py`. Чтобы добавить язык, нужен ещё один словарь и пункт в настройке «Язык».
+Labels in `app.js` are wrapped in `L("…")`, the translation is in `lang.js`. The server answers in Russian, and the page translates the answer with the same dictionary. `tests/test_lang.py` checks that nothing is missing. To add a language, you need one more dictionary and an item in the **Language** setting.
 
-## Модули
+## Modules
 
-```
+```text
 offloop/
-  __main__.py       запуск на ПК: сервер и окно
-  server.py         локальный сервер, общий для ПК и телефона
+  __main__.py       start on the PC: server and window
+  server.py         local server, shared by PC and phone
   app.py            REST API
-  core.py           подбор песен (без сети и базы)
-  finds.py          «Открытия»: малоизвестное и новинки (без сети и базы)
-  youtube.py        поиск, похожие и звук YouTube Music
-  info.py           альбом и год из Deezer, тексты из LRCLIB
-  google.py         сверка плейлистов и любимого
-  update.py         обновление с GitHub Releases
-  window.py         окно Windows: своя шапка и масштаб
-  tray.py           значок в трее и запрет второго запуска
-  db.py             хранилище SQLite
-  settings.py       значения по умолчанию и проверка настроек
-  web/              интерфейс
-android/            приложение для Android
-packaging/          установщик для Windows
-tests/              алгоритм, API и проверка готовых приложений
-start.bat           запуск двойным щелчком
+  core.py           choice of songs (no network or database)
+  finds.py          Discoveries: little-known and new (no network or database)
+  youtube.py        search, similar songs and audio from YouTube Music
+  info.py           album and year from Deezer, lyrics from LRCLIB
+  google.py         sync of playlists and liked songs
+  update.py         updates from GitHub Releases
+  window.py         Windows window: own title bar and zoom
+  tray.py           tray icon and a block on a second start
+  db.py             SQLite storage
+  settings.py       default values and check of settings
+  web/              interface
+android/            Android app
+packaging/          Windows installer
+tests/              algorithm, API and checks of the built apps
+start.bat           start with a double click
 ```
 
-## Сборка
+## Build
 
-Всё собирает GitHub Actions (`.github/workflows/build.yml`) после каждого изменения кода:
+GitHub Actions (`.github/workflows/build.yml`) builds everything after each change in the code:
 
-| Часть | Что делает |
+| Part | What it does |
 |---|---|
-| Windows | Тесты, PyInstaller, Inno Setup, затем установка и запуск готовой программы |
-| Android | APK через Gradle и Chaquopy, затем проверка на эмуляторе: звук, погашенный экран, гарнитура |
-| Черновик выпуска | Только для меток `v…`: складывает оба файла в черновик выпуска |
+| Windows | Tests, PyInstaller, Inno Setup, then installs and starts the finished program |
+| Android | APK with Gradle and Chaquopy, then an emulator check: audio, screen off, headset |
+| Release draft | Only for `v…` tags: puts both files in a release draft |
 
-APK пока подписан отладочным ключом. Он хранится в кеше сборки: если кеш пропадёт, новую версию придётся ставить заново, с потерей данных. Постоянная подпись нужна до публичного выпуска.
+The APK is signed with a debug key for now. It is kept in the build cache: if the cache is lost, the new version will have to be installed from scratch, with loss of data. A permanent signature is needed before a public release.
 
-## Данные
+## Data
 
-| Таблица | Содержимое |
+| Table | Contents |
 |---|---|
-| `track` | Песня, жанр, обложка, ссылка, пометка «не играет» |
-| `near` | Похожие песни и их место в списке (кеш) |
-| `info` | Сведения, тексты и артисты (кеш) |
-| `play` | Что играло, почему выбрано, сколько прослушано, реакция |
-| `mark` | Любимое и «Больше не включать» |
-| `playlist`, `playlist_item` | Плейлисты |
-| `setting` | Настройки: ключ и значение |
-| `google`, `google_list`, `google_base` | Вход, выбранные плейлисты, состояние прошлой сверки |
+| `track` | Song, genre, cover, link, "does not play" mark |
+| `near` | Similar songs and their place in the list (cache) |
+| `info` | Facts, lyrics and artists (cache) |
+| `play` | What played, why it was chosen, how much was heard, the reaction |
+| `mark` | Liked and "Never play again" |
+| `playlist`, `playlist_item` | Playlists |
+| `setting` | Settings: key and value |
+| `google`, `google_list`, `google_base` | Sign-in, chosen playlists, state of the last sync |
 
-Файл `offloop.db` лежит в `%LOCALAPPDATA%\Offloop`. Другое место задаёт переменная `OFFLOOP_DATA`.
+The `offloop.db` file is in `%LOCALAPPDATA%\Offloop`. The `OFFLOOP_DATA` variable sets another place.
 
 ## REST API
 
-| Метод | Назначение |
+| Method | Purpose |
 |---|---|
-| `GET /api/state` | Настройки, любимое, история, плейлисты |
-| `POST /api/next` | Следующая песня и запасная. `surprise: true`: эксперимент |
-| `GET /api/fresh` | Новое для главной |
-| `GET /api/taste` | Чему приложение научилось |
-| `GET /api/tracks/<id>/facts`, `/lyrics` | Сведения и текст |
-| `GET /api/artists/<id>` | Страница артиста |
-| `GET /api/google`, `POST /api/google/<действие>` | Вход и сверка |
-| `GET /api/search` | Поиск по тексту (`q`), жанру (`style`) или плейлисту (`list`) |
-| `GET /api/styles` | Жанры страны слушателя |
-| `GET /api/library` | Порядок миксов и частые артисты |
-| `POST /api/mix/<тема>` | Микс на тему. Один на день, `again: true`: собрать другой |
-| `GET /api/stream/<id>` | Звук песни по частям |
-| `POST /api/tracks/<id>/check` | Песня не заиграла: дело в ней или в связи |
-| `POST /api/plays`, `POST /api/plays/<id>/end` | Песня началась, песня закончилась |
-| `PUT`, `DELETE /api/marks/<like или ban>/<id>` | Любимое, «Больше не включать» |
-| `POST`, `PATCH`, `DELETE /api/playlists…` | Плейлисты и песни в них |
-| `GET /api/playlists/<id>/about`, `/similar` | Альбомы песен и что подойдёт в плейлист |
-| `GET /api/tracks/<id>/card`, `/similar` | Сколько раз слушали, похожие песни |
-| `PUT /api/tray` | Песня и меню для значка в трее |
-| `PATCH /api/settings`, `POST /api/settings/reset` | Изменить или вернуть настройки |
-| `POST /api/history/clear` | Забыть историю |
+| `GET /api/state` | Settings, liked songs, history, playlists |
+| `POST /api/next` | Next song and a spare one. `surprise: true`: an experiment |
+| `GET /api/fresh` | New songs for the home page |
+| `GET /api/taste` | What the app has learned |
+| `GET /api/tracks/<id>/facts`, `/lyrics` | Facts and lyrics |
+| `GET /api/artists/<id>` | Artist page |
+| `GET /api/google`, `POST /api/google/<action>` | Sign-in and sync |
+| `GET /api/search` | Search by text (`q`), genre (`style`) or playlist (`list`) |
+| `GET /api/styles` | Genres of the listener's country |
+| `GET /api/library` | Order of mixes and frequent artists |
+| `POST /api/mix/<theme>` | Mix on a theme. One a day, `again: true`: make another |
+| `GET /api/stream/<id>` | Audio of a song in parts |
+| `POST /api/tracks/<id>/check` | The song did not play: is it the song or the connection |
+| `POST /api/plays`, `POST /api/plays/<id>/end` | Song started, song ended |
+| `PUT`, `DELETE /api/marks/<like or ban>/<id>` | Liked, "Never play again" |
+| `POST`, `PATCH`, `DELETE /api/playlists…` | Playlists and songs in them |
+| `GET /api/playlists/<id>/about`, `/similar` | Albums of the songs and what fits the playlist |
+| `GET /api/tracks/<id>/card`, `/similar` | Number of plays, similar songs |
+| `PUT /api/tray` | Song and menu for the tray icon |
+| `PATCH /api/settings`, `POST /api/settings/reset` | Change or restore settings |
+| `POST /api/history/clear` | Forget the history |
 
-Сервер отвечает только самому Offloop: проверяются адрес, источник запроса и заголовок `X-Offloop`. Поэтому сайт, открытый в браузере, не может управлять плеером.
+The server answers only Offloop itself: it checks the address, the origin of the request and the `X-Offloop` header. So a site open in a browser cannot control the player.

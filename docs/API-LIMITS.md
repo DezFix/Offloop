@@ -1,27 +1,29 @@
-# Источники и ограничения
+# Sources and limits
 
-Проверено 22 декабря 2026 года. Это инженерное чтение правил, а не юридическая консультация.
+**English** · [Русский](API-LIMITS.ru.md)
 
-| Источник | Что берём | Вход и ключ |
+Checked on December 22, 2026. This is an engineer's reading of the rules, not legal advice.
+
+| Source | What we take | Sign-in and key |
 |---|---|---|
-| YouTube Music | Звук, поиск, похожие песни, артисты, обложки | не нужны |
-| [Deezer](https://developers.deezer.com/api) | Альбом, год, жанр | не нужны |
-| [LRCLIB](https://lrclib.net/docs) | Тексты песен | не нужны |
-| YouTube Data API | Свои плейлисты и любимое, [по желанию](GOOGLE.md) | свой ключ и вход |
+| YouTube Music | Audio, search, similar songs, artists, covers | not needed |
+| [Deezer](https://developers.deezer.com/api) | Album, year, genre | not needed |
+| [LRCLIB](https://lrclib.net/docs) | Lyrics | not needed |
+| YouTube Data API | Your playlists and liked songs, [optional](GOOGLE.md) | your own key and sign-in |
 
 ## YouTube Music
 
-- Поиск и подборки: [ytmusicapi](https://github.com/sigma67/ytmusicapi). Звук: [yt-dlp](https://github.com/yt-dlp/yt-dlp). Обе библиотеки неофициальные.
-- **Это нарушает [условия YouTube](https://www.youtube.com/t/terms).** Возможны временная блокировка по IP-адресу и жалобы на репозиторий. Для звука аккаунт не используется.
-- На диск песни не сохраняем.
-- Примерно один запрос звука из десяти случайно получает 403, повтор помогает.
-- yt-dlp предупреждает, что работа без JavaScript (Deno) устарела. Сейчас звук есть и без него.
-- Радио одной песни всегда возвращает один и тот же список, поэтому дальше ищем от найденных песен.
-- Серверам GitHub YouTube может не отдавать звук, поэтому проверка на эмуляторе играет вместо него созданный тон.
+- Search and mixes: [ytmusicapi](https://github.com/sigma67/ytmusicapi). Audio: [yt-dlp](https://github.com/yt-dlp/yt-dlp). Both libraries are unofficial.
+- **This goes against the [YouTube Terms](https://www.youtube.com/t/terms).** A temporary block by IP address and complaints about the repository are possible. The account is not used for audio.
+- Songs are not saved to disk.
+- About one audio request in ten gets a 403 at random, a retry helps.
+- yt-dlp warns that working without JavaScript (Deno) is deprecated. For now audio works without it.
+- The radio of one song always returns the same list, so we go on searching from the songs we found.
+- YouTube may refuse audio to GitHub servers, so the emulator test plays a generated tone instead.
 
-## Deezer и LRCLIB
+## Deezer and LRCLIB
 
-- Из 6 проверенных песен, русских и зарубежных, обе базы нашли все. MusicBrainz ответил на 2, iTunes на 5.
-- Ответы хранятся на устройстве, чтобы не спрашивать дважды.
-- Год берём у самой песни, а не у альбома: у переизданий дата альбома поздняя.
-- Тексты принадлежат их авторам. Показываем их только внутри приложения.
+- Of 6 songs checked, Russian and foreign, both databases found all. MusicBrainz answered for 2, iTunes for 5.
+- Answers are kept on the device so as not to ask twice.
+- The year is taken from the song, not the album: reissues have a late album date.
+- Lyrics belong to their authors. They are shown only inside the app.
