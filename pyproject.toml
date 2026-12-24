@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "offloop"
-version = "0.3.8"
+version = "0.3.9"
 description = "Музыкальный плеер, который удивляет и не ходит по кругу"
 readme = "README.md"
 license = "GPL-3.0-only"

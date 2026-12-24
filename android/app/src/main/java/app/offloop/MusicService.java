@@ -35,7 +35,7 @@ import java.net.URL;
 public class MusicService extends Service {
     private static final String CHANNEL = "music";
     private static final int NOTE = 1;
-    private static final long IDLE = 10 * 60 * 1000; // после такой паузы служба выключается
+    private static final long IDLE = 3 * 60 * 60 * 1000; // после такой паузы служба выключается
 
     private static final String TOGGLE = "act('toggle')", PLAY = "playing || act('toggle')", PAUSE = "playing && act('toggle')";
     private static final String NEXT = "act('next')", PREV = "act('prev')";

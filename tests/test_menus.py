@@ -47,3 +47,16 @@ def test_genre_says_what_was_heard_and_fresh_says_what_it_is_like(env):  # noqa:
     http.post("/api/next", json={"now": "yt:v45"}, headers=HEAD)
     fresh = http.get("/api/fresh").json["tracks"]
     assert fresh and {t["to"] for t in fresh} <= {"Song 45", None} and any(t["to"] for t in fresh)
+
+
+def test_place_in_song_survives_restart(env):  # noqa: F811
+    http, store, tube = env
+    store.save_tracks(tube.all)
+    spot = lambda **body: http.put("/api/spot", json=body, headers=HEAD).status_code
+    saved = lambda: http.get("/api/state").json["spot"]
+    assert saved() is None and spot(id="yt:nothing", at=5) == 404
+    assert spot(id="yt:v1", at=12) == spot(id="yt:v2", at=73.5) == 200
+    assert saved() == {"id": "yt:v2", "at": 73.5}
+    assert spot(id="yt:v2", at="x") == spot(id="yt:v2", at=-1) == 404 and saved()["at"] == 73.5
+    http.post("/api/history/clear", json={}, headers=HEAD)
+    assert saved() is None

@@ -108,6 +108,7 @@ def main(apk):
 
     page.js("act('wow')")
     spot = "playing && el().currentTime"
+    sounds = "playing && !el().paused && graph.c.state === 'running' && el().currentTime"
     wait("звук", lambda: (page.js(spot) or 0) > 2, 40)
     # карточка должна появляться плавно: ловим промежуточные кадры
     seen = page.js("""new Promise(done => {
@@ -150,6 +151,18 @@ def main(apk):
     wait("пауза с гарнитуры", lambda: page.js("!playing"), 30)
     adb("shell", "cmd", "media_session", "dispatch", "play")
     wait("продолжение с гарнитуры", lambda: page.js("playing"), 30)
+    # долгая пауза: обработка звука засыпает, а поток песни обрывается. Музыка должна продолжиться с того же места
+    wait("звук после короткой паузы", lambda: (page.js(sounds) or 0) > 1, 20)
+    for what, harm in (("долгой паузы", ""), ("обрыва на паузе", "el().src = '/api/stream/none'")):
+        adb("shell", "cmd", "media_session", "dispatch", "pause")
+        wait("пауза", lambda: page.js("!playing"), 20)
+        at = page.js("lastPos")
+        page.js(harm or "0")
+        time.sleep(8)
+        assert "PAUSED" in media(), "после паузы песня пропала из шторки"
+        adb("shell", "cmd", "media_session", "dispatch", "play")
+        wait(f"звук после {what}", lambda: at + 1 < (page.js(sounds) or 0) < at + 40, 30)
+
     now = page.js("cur.track.title")
     adb("shell", "cmd", "media_session", "dispatch", "next")
     wait("следующая с гарнитуры", lambda: page.js("cur.track.title") != now, 20)

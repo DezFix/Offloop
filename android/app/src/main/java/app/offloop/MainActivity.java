@@ -21,6 +21,7 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -106,6 +107,13 @@ public class MainActivity extends Activity {
         WebView.setWebContentsDebuggingEnabled((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0);
         web.addJavascriptInterface(new Bridge(), "OffloopPhone");
         web.setWebViewClient(new WebViewClient() {
+            // телефону не хватило памяти, и он закрыл страницу: открываем её снова, а не падаем вместе с ней
+            @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                Log.w("Offloop", "Страница закрыта системой, открываю заново");
+                recreate();
+                return true;
+            }
+
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 String url = request.getUrl().toString();
                 if (address != null && url.startsWith(address)) return false;

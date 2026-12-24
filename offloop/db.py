@@ -180,6 +180,16 @@ class Store:
                 db.execute("INSERT INTO info VALUES(?,'resume',?,?)", (key, json.dumps(value, ensure_ascii=False), time.time()))
             db.execute("DELETE FROM info WHERE kind='resume' AND id NOT IN (SELECT id FROM info WHERE kind='resume' ORDER BY at DESC, rowid DESC LIMIT ?)", (keep,))
 
+    def save_spot(self, track_id: str, at: float) -> None:
+        """Место, где остановилась последняя песня."""
+        with self.db as db:
+            db.execute("DELETE FROM info WHERE kind='spot'")
+            db.execute("INSERT INTO info VALUES(?,'spot',?,?)", (track_id, json.dumps(at), time.time()))
+
+    def spot(self) -> dict | None:
+        r = self.db.execute("SELECT id, value FROM info WHERE kind='spot'").fetchone()
+        return {"id": r["id"], "at": json.loads(r["value"])} if r else None
+
     def resumes(self) -> list[dict]:
         found = []
         for r in self.db.execute("SELECT id, value FROM info WHERE kind='resume' ORDER BY at DESC, rowid DESC").fetchall():
@@ -347,7 +357,7 @@ class Store:
         """Приложение забывает прослушивания и всё, чему на них научилось."""
         with self.db as db:
             db.execute("DELETE FROM play")
-            db.execute("DELETE FROM info WHERE kind IN ('mix','resume')")
+            db.execute("DELETE FROM info WHERE kind IN ('mix','resume','spot')")
 
     def for_algorithm(self, love: list[str]) -> History:
         now = time.time()

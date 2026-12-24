@@ -213,44 +213,57 @@ function source(t) { return "/api/stream/" + encodeURIComponent(t.id); }
 function put(e, t) { e.song = t; loudness(t); fit(); if (e.track !== t.id) { e.track = t.id; e.src = source(t); } }
 const drop = e => { e.pause(); e.track = null; e.removeAttribute("src"); e.load(); };
 
-function sound(t, fadeIn) {
+function sound(t, fadeIn, at = 0) {
   const old = el(); a ^= 1; const e = el();
   clearInterval(ramps.get(e)); ramps.delete(e);
-  put(e, t); if (e.currentTime) e.currentTime = 0;
-  lastPos = 0;
+  put(e, t); if (e.currentTime || at) e.currentTime = at;
+  lastPos = at;
   if (!old.paused && !old.ended) ramp(old, 0, fadeIn || 0.25, () => drop(old)); else drop(old);
   e.gain = fadeIn ? 0 : 1; loud(e); if (fadeIn) ramp(e, 1, fadeIn);
   resume();
 }
+function reopen(e, pos) { e.src = source(cur.track) + "?again"; e.currentTime = pos; }
 function resume() {
+  if (el().error) reopen(el(), lastPos); // пока стояла пауза, телефон усыпил приложение и поток песни оборвался
   playing = true; wire();
   el().play().catch(e => { if (e.name === "NotAllowedError") { playing = false; render(); toast(L("Нажми «Играть», чтобы включить звук")); } });
 }
-function pause() { playing = false; els.forEach(e => e.pause()); }
+function pause() { playing = false; els.forEach(e => e.pause()); saveSpot(); }
+// Место в песне: если телефон выгрузит приложение, песня продолжится отсюда
+let spotAt = 0;
+function saveSpot() {
+  if (!cur || !el().track) return;
+  spotAt = Date.now();
+  api("PUT", "spot", {id: cur.track.id, at: lastPos}, {keepalive: true}).catch(() => {});
+}
 
 els.forEach(e => {
   e.addEventListener("timeupdate", () => {
-    if (e !== el() || !cur) return;
+    if (e !== el() || !cur || !e.readyState) return;
     const d = e.currentTime - lastPos; if (d > 0 && d < 2) cur.heard += d;
     lastPos = e.currentTime; tick();
+    if (playing && Date.now() - spotAt > 15000) saveSpot();
     const rest = e.duration - e.currentTime;
     if (!playing || !(e.duration > 0)) return;
     const q = queued()?.t || (cfg.after === "stop" && ctx ? null : nxt?.track);
     if (rest < 25 && q) put(els[a ^ 1], q); // следующая песня загружается заранее
     if (cfg.fade && rest <= cfg.fade && e.duration > cfg.fade * 3 && !cur.leaving) { cur.leaving = true; forward(true); }
   });
+  // звонок или другое приложение останавливают и включают звук сами, кнопка должна это показать
+  e.addEventListener("pause", () => { if (e === el() && playing && e.track && e.paused && !e.ended && !e.error) { playing = false; saveSpot(); render(); } });
+  e.addEventListener("play", () => { if (e === el() && !playing && cur && !e.paused) { playing = true; wire(); render(); } });
   e.addEventListener("ended", () => { if (e === el() && !cur?.leaving) forward(true); });
   e.addEventListener("playing", () => { if (e === el()) { fails = 0; tellPhone(true); } });
   e.addEventListener("error", () => { if (e === el() && e.track && playing) broken(e.error?.message || `${L("код")} ` + e.error?.code); else if (e !== el()) e.track = null; });
 });
-let stuckAt = -1, stuckFor = 0, retryIn = 0, retryStep = 5;
+let stuckAt = -1, stuckFor = 0, stuckMax = 20, retryIn = 0, retryStep = 5;
 async function broken(why) {
   const t = cur.track, e = el(), pos = lastPos;
   console.info(`Offloop: сбой звука (${why}) на ${Math.round(pos)} с, ${t.id}`);
-  stuckFor = 0;
+  stuckFor = 0; stuckMax = 20;
   if (!cur.retried) { // связь могла моргнуть: продолжаем ту же песню с того же места
     cur.retried = true;
-    e.src = source(t) + "?again"; e.currentTime = pos;
+    reopen(e, pos);
     e.play().catch(() => {});
     return;
   }
@@ -303,11 +316,11 @@ function unfinished() {
     return {...r, own: !!own, name: own ? own.name : r.name, tracks, n: Math.max(0, tracks.findIndex(t => t.id === r.at))};
   }).filter(r => r.tracks.length > 1).slice(0, 2);
 }
-async function start(t, {by = [], fans = 0, jump = false, c = null, fadeIn = 0, back = false} = {}) {
+async function start(t, {by = [], fans = 0, jump = false, c = null, fadeIn = 0, back = false, at = 0} = {}) {
   const done = finish(), prev = cur?.track.id ?? null;
   if (cur && !back && prev !== t.id) past.push(cur.track);
   const mine = cur = {track: t, heard: 0, play: null, by, fans}; ctx = c;
-  sound(t, fadeIn); remember(c, t);
+  sound(t, fadeIn, at); remember(c, t);
   if (S.history[0]?.id !== t.id || by.length) S.history.unshift({...t, by});
   nxt = null; media(); render();
   try {
@@ -337,7 +350,8 @@ const seek = s => { lastPos = s; el().currentTime = s; tick(); tellPhone(true); 
 function toggle() {
   if (!cur) return forward();
   if (playing) return pause();
-  if (!cur.play || !el().track) return start(cur.track, {back: true, c: ctx});
+  if (!cur.play || !el().track) return start(cur.track, {back: true, c: ctx, at: lastPos < cur.track.duration - 10 ? lastPos : 0});
+  cur.retried = false; stuckMax = 6; // после паузы зависший поток открываем заново быстрее
   resume();
 }
 
@@ -347,7 +361,7 @@ function media() {
   const t = cur.track;
   navigator.mediaSession.metadata = new MediaMetadata({title: t.title, artist: t.artist, artwork: t.art ? [{src: t.art, sizes: "480x480"}] : []});
 }
-if (navigator.mediaSession) for (const [k, f] of Object.entries({play: toggle, pause: toggle, nexttrack: () => forward(), previoustrack: backward, seekto: d => seek(d.seekTime)}))
+if (navigator.mediaSession) for (const [k, f] of Object.entries({play: () => playing || toggle(), pause: () => playing && toggle(), nexttrack: () => forward(), previoustrack: backward, seekto: d => seek(d.seekTime)}))
   navigator.mediaSession.setActionHandler(k, d => { f(d); render(); });
 
 // ---------- кирпичики интерфейса
@@ -1128,7 +1142,7 @@ function render() {
   tellPhone(); tick();
 }
 function tick() {
-  const pos = cur ? el().currentTime || 0 : 0, len = cur?.track.duration || 1, p = Math.min(100, pos / len * 100) + "%";
+  const pos = cur ? (el().track ? el().currentTime : lastPos) || 0 : 0, len = cur?.track.duration || 1, p = Math.min(100, pos / len * 100) + "%";
   $$("[data-t=seek]").forEach(e => { if (!e.held) e.value = pos; e.style.setProperty("--p", e.held ? e.value / len * 100 + "%" : p); e.setAttribute("aria-valuetext", fmt(pos)); });
   $$("[data-t=cur]").forEach(e => e.textContent = fmt(pos)); $$("[data-t=line]").forEach(e => e.style.width = p);
   followText();
@@ -1230,7 +1244,7 @@ const ACT = {
     return l.length ? ACT.shuffle(genList(l).id) : toast(L("Сейчас ничего не нашлось. Попробуй позже."));
   },
   genre(v) { view.songs = false; $("main").scrollTop = 0; view.genre = v; view.list = null; view.q = ""; found.tracks = null; found.lists = []; search(0); },
-  card(v) { view.card = v; }, more() { view.more = !view.more; }, line(v) { handsOn = 0; seek(+v); if (!playing) resume(); },
+  card(v) { view.card = v; }, more() { view.more = !view.more; }, line(v) { handsOn = 0; seek(+v); if (!playing) toggle(); },
   artist(v) {
     shutSong();
     if (!["artist", "album"].includes(view.v)) view.from = view.v;
@@ -1383,11 +1397,12 @@ document.addEventListener("keydown", e => {
 });
 let silent = 0;
 setInterval(() => {
-  // звук завис без ошибки: ждём 20 секунд и открываем песню заново
+  // звук завис без ошибки: ждём и открываем песню заново
   const pos = el().currentTime;
-  if (playing && cur && el().track && pos === stuckAt) { if (++stuckFor >= 20) broken(L("завис")); } else stuckFor = 0;
+  if (playing && cur && el().track && pos === stuckAt) { if (++stuckFor >= stuckMax) broken(L("завис")); } else { if (pos !== stuckAt) stuckMax = 20; stuckFor = 0; }
   stuckAt = pos;
   // на паузе обработка звука засыпает, иначе она считает тишину и тратит батарею. Просыпается в wire()
+  if (playing && graph && graph.c.state !== "running") graph.c.resume().catch(() => {}); // телефон мог усыпить обработку сам
   if (playing || !graph) silent = 0; else if (++silent === 3) graph.c.suspend();
   // связи не было: пробуем сами через 5, 10, 20 и дальше каждые 30 секунд
   if (nxt) retryStep = 5;
@@ -1396,7 +1411,7 @@ setInterval(() => {
   } else retryIn = 0;
   if (playing && left && !--left) { sleep = "0"; const e = el(); ramp(e, 0, 4, () => { pause(); e.gain = 1; loud(e); render(); toast(L("Таймер сна остановил музыку")); }); }
 }, 1000);
-addEventListener("pagehide", finish);
+addEventListener("pagehide", () => { saveSpot(); finish(); });
 $("#scan").addEventListener("close", scanOff);
 dlg().addEventListener("close", () => { if (dlg().open) return; song = null; if (dlg().className === "upd") upLater = U.version; });
 addEventListener("focus", () => { if (Date.now() - upSeen > 60000) opened(); });
@@ -1408,6 +1423,7 @@ small.addEventListener("change", render); light.addEventListener("change", rende
   try {
     await load(); view.v = cfg.first; if (view.v === "find") loadStyles(); if (view.v !== "find") loadLibrary();
     if (S.history[0]) cur = {track: S.history[0], heard: 0, play: null, by: S.history[0].by};
+    if (cur && S.spot?.id === cur.track.id) lastPos = S.spot.at;
     if (!cfg.welcomed) view.step = 0;
     render(); media();
     if (desk) askWindow();

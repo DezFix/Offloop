@@ -376,7 +376,18 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
             history=store.history(),
             playlists=store.playlists(),
             resume=store.resumes(),
+            spot=store.spot(),
         )
+
+    @app.put("/api/spot")
+    def spot():
+        """Запомнить место в песне: после паузы телефон может выгрузить приложение."""
+        body = request.get_json()
+        at = body.get("at")
+        if not store.track(body.get("id")) or not isinstance(at, (int, float)) or not 0 <= at < 86400:
+            return error(404, "no_track", "Такой песни нет")
+        store.save_spot(body["id"], at)
+        return jsonify(ok=True)
 
     @app.put("/api/resume")
     def resume():
