@@ -27,9 +27,29 @@ function tellPhone(now) {
   if (!phone) return;
   const css = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim(), look = view.full ? "#0d101a" : css;
   if (look !== toldLook) phone.look(toldLook = look);
+  tellMenu();
   if (!cur || (!playing && !told)) return; // пока ничего не играло, шторка не нужна
   const t = cur.track, key = t.id + playing;
   if (now || key !== told) { told = key; phone.state(JSON.stringify({title: t.title, artist: t.artist, art: t.art, mirrors: t.mirrors || "", playing, pos: Math.round((el().currentTime || 0) * 1000), len: t.duration * 1000})); }
+}
+// Что можно включить из машины (Android Auto). Телефон помнит список, даже когда Offloop закрыт. Номер пункта: действие и его значение
+let toldMenu = "";
+function tellMenu() {
+  const lists = S.playlists.filter(p => p.tracks.length).map(p => ["plplay:" + p.id + ":0", p.name, `${L("Песен:")} ${p.tracks.length}`, L("Плейлисты")]);
+  const start = L("Сюрпризы"), say = JSON.stringify([["wow:", L("Удиви меня"), L("Музыка, которой ты ещё не слышал"), start], ["fest:any", L("Открытия"), L("Малоизвестные артисты и новинки, которых ты ещё не слышал"), start],
+    ...(S.liked.length ? [["all:like", L("Любимое"), `${L("Песен:")} ${S.liked.length}`, start]] : []), ...lists.slice(0, 50), ...Object.keys(TOPIC).map(k => ["playmix:" + k, TOPIC[k][0], TOPIC[k][1], L("Миксы")])]);
+  if (say !== toldMenu) phone.menu?.(toldMenu = say);
+}
+function phoneDo(id) { // плейлист могли удалить, а машина ещё помнит
+  const [what, v] = [id.slice(0, id.indexOf(":")), id.slice(id.indexOf(":") + 1)];
+  return what === "plplay" && !list(+v.split(":")[0])?.tracks.length || what === "all" && !S.liked.length ? act("wow", "") : act(what, v);
+}
+async function phoneFind(text) { // «Окей, включи … в Offloop»
+  if (!text.trim()) return playing || act("wow", "");
+  try {
+    const r = await api("GET", "search?" + new URLSearchParams({q: text}));
+    if (r.tracks.length) await start(know(r.tracks)[0]); else toast(L("Ничего не нашлось. Попробуй другое название."));
+  } catch (e) { sayError(e); }
 }
 // Кнопка «Назад» на телефоне. false: возвращаться некуда, приложение сворачивается
 function goBack() {
@@ -273,6 +293,7 @@ async function broken(why) {
     if (++fails >= 4) { pause(); render(); return toast(L("Песни не открываются. Попробуй немного позже")); }
     toast(`${L("«")}${t.title}${L("» сейчас недоступна, включаю другую")}`);
     if (nxt?.track.id === t.id) await pick();
+    if (cur.heard < 30) cur.play = null; // песню не пропустили, она не заиграла: на вкус это не влияет
     forward();
   } catch (e) { pause(); el().track = null; render(); sayError(e); }
 }
@@ -351,7 +372,7 @@ function toggle() {
   if (!cur) return forward();
   if (playing) return pause();
   if (!cur.play || !el().track) return start(cur.track, {back: true, c: ctx, at: lastPos < cur.track.duration - 10 ? lastPos : 0});
-  cur.retried = false; stuckMax = 6; // после паузы зависший поток открываем заново быстрее
+  cur.retried = cur.leaving = false; stuckMax = 6; // после паузы зависший поток открываем заново быстрее
   resume();
 }
 
@@ -614,6 +635,10 @@ document.addEventListener("keydown", e => {
   const n = +g.dataset.v; if (place(n, n + d)) { render(); $(`.grip[data-v="${n + d}"]`)?.focus(); }
 }, true);
 
+// ---------- артисты, которых приложение не включает само
+const isBarred = id => S.barred.some(x => x.id === id);
+const barB = id => isBarred(id) ? b("unbar", id, "chip tall ico", ic("no") + L("Снова включать артиста")) : b("bar", id, "chip tall ico", ic("no") + L("Не включать артиста"));
+
 // ---------- страницы
 const uniq = l => [...new Map([...l].reverse().map(t => [t.id, t])).values()].reverse();
 function festCard() {
@@ -652,7 +677,7 @@ const PAGE = {
     const t = view.tab, all = t === "all", part = (k, title, sub, html) => all || t === k ? (all ? `<h2 class="hd2">${title}${sub ? `<span class="m s">${sub}</span>` : ""}</h2>` : "") + html : "";
     const big = (k, name, tracks, empty) => `<div class="bigc">${b("tab", k, "np", mosaic(tracks) + `<span><b class="el">${name}</b><span class="el m s">${tracks.length ? `${L("Песен:")} ${tracks.length}` : empty}</span></span>`)}${tracks.length ? b("all", k, "go", ic("play", "f"), `${L("Слушать:")} ${name}`) : ""}</div>`;
     const lists = [...S.playlists].reverse(), tabs = [["all", L("Всё")], ["mix", L("Миксы")], ["pl", L("Плейлисты")], ["who", L("Артисты")], ["like", L("Любимое")], ["hist", L("История")]];
-    return `<div class="top2"><h1>${L("Медиатека")}</h1>${b("newpl", "", "btn", ic("plus") + L("Новый плейлист"))}</div><div class="chips tabs2">${tabs.map(([k, n]) => tabB("tab", k, t === k, n)).join("")}</div>`
+    return `<div class="top2"><h1>${L("Медиатека")}</h1><div class="chips">${b("bring", "", "chip tall ico", ic("lib") + L("Перенести по ссылке"))}${b("newpl", "", "btn", ic("plus") + L("Новый плейлист"))}</div></div><div class="chips tabs2">${tabs.map(([k, n]) => tabB("tab", k, t === k, n)).join("")}</div>`
       + (all ? `<div class="two2">${big("like", L("Любимое"), S.liked, L("Нажми на сердце у песни"))}${big("hist", L("История"), uniq(S.history), L("Пока пусто"))}</div>` : "")
       + part("mix", L("Миксы Offloop"), L("Собраны под твой вкус"), mixShelf(all ? shelfs.mixes.slice(0, 6) : shelfs.mixes, all))
       + part("pl", L("Твои плейлисты"), "", lists.length ? `<div class="shelf">${lists.map(p => b("pl", p.id, "cv", mosaic(p.tracks) + count(p))).join("")}</div>` : `<p class="empty">${L("Пока пусто. Песню можно добавить в плейлист кнопкой с плюсом.")}</p>`)
@@ -673,7 +698,7 @@ const PAGE = {
     const songs = n ? `<section class="pop"><h2>${L("Популярное")}</h2><ol>${a.tracks.slice(0, view.songs ? 50 : 6).map(t => row1(t)).join("")}</ol>${n > 6 ? b("songs", "", "chip", view.songs ? L("Свернуть") : L("Показать все")) : ""}</section>` : "";
     const news = last ? `<section class="last"><h2>${last.year >= new Date().getFullYear() - 1 ? L("Свежее") : L("Последний релиз")}</h2><div class="bigc">${b("album", last.id, "np", pic(last) + `<span><b class="el">${esc(last.title)}</b><span class="el m s">${relKind(last)}</span></span>`)}${b("playalbum", last.id, "go", ic("play", "f"), `${L("Слушать:")} ${last.title}`)}</div></section>` : "";
     const about = a.about ? `<section><h2>${L("Об артисте")}</h2>${long(a.about)}</section>` : "";
-    return back + `<div class="plh who2">${glow(a.art)}${a.art ? `<img src="${esc(a.art)}" alt="">` : `<span class="noart">${ic("man")}</span>`}<div><h1>${esc(a.name)}</h1><p class="m">${top}</p><div class="chips">${b("playwho", "", "btn", ic("play", "f") + L("Слушать"), "", !n)}${b("mixwho", "", "chip tall ico", ic("mix") + L("Вперемешку"), "", n < 2)}${a.similar?.length ? b("nearwho", "", "chip tall ico", ic("way") + (view.near ? L("Подбираю…") : L("Похожее")), L("Песни похожих артистов"), view.near) : ""}</div></div></div>`
+    return back + `<div class="plh who2">${glow(a.art)}${a.art ? `<img src="${esc(a.art)}" alt="">` : `<span class="noart">${ic("man")}</span>`}<div><h1>${esc(a.name)}</h1><p class="m">${top}</p><div class="chips">${b("playwho", "", "btn", ic("play", "f") + L("Слушать"), "", !n)}${b("mixwho", "", "chip tall ico", ic("mix") + L("Вперемешку"), "", n < 2)}${a.similar?.length ? b("nearwho", "", "chip tall ico", ic("way") + (view.near ? L("Подбираю…") : L("Похожее")), L("Песни похожих артистов"), view.near) : ""}${barB(a.id)}</div></div></div>`
       + `<div class="acol ${songs && (news || about) ? "" : "solo"}">${songs}${news}${about}</div>`
       + (all.length > 1 ? `<h2>${L("Альбомы и синглы")}</h2><div class="shelf">${all.slice(0, view.discs ? 99 : 12).map(r => b("album", r.id, "cv", pic(r) + `<span><b class="el">${esc(r.title)}</b><span class="el m s">${relKind(r)}</span></span>`)).join("")}</div>${all.length > 12 && !view.discs ? `<div style="margin-top:14px">${b("discs", "", "chip", L("Показать все"))}</div>` : ""}` : "") + similar(a);
   },
@@ -810,11 +835,11 @@ function songView() {
   if (!song) return;
   const {t, from, brief, facts: f, card: c, near} = song, on = has(S.liked, t.id), no = has(S.banned, t.id), mine = S.playlists.filter(p => has(p.tracks, t.id));
   const line = (act, icon, text, v = t.id) => b(act, v, "ln", ic(...icon) + text);
-  if (brief) return fill(dlg(), `<div class="np">${img(t)}${two(t)}${like(t)}</div>${line("one", ["play", "f"], L("Слушать"))}${line("later", ["after"], L("Включить следующей"))}${line("add", ["plus"], L("В плейлист"))}${line("share", ["send"], L("Поделиться"))}${line("aboutit", ["info"], L("О песне"))}${t.artist_id ? line("artist", ["man"], L("Артист"), t.artist_id) : ""}${from ? line("unput", ["bin"], L("Убрать из плейлиста")) : ""}${no ? line("unban", ["no"], L("Снова разрешить")) : line("banit", ["no"], L("Больше не включать"))}`);
+  if (brief) return fill(dlg(), `<div class="np">${img(t)}${two(t)}${like(t)}</div>${line("one", ["play", "f"], L("Слушать"))}${line("later", ["after"], L("Включить следующей"))}${line("add", ["plus"], L("В плейлист"))}${line("share", ["send"], L("Поделиться"))}${line("aboutit", ["info"], L("О песне"))}${t.artist_id ? line("artist", ["man"], L("Артист"), t.artist_id) : ""}${from ? line("unput", ["bin"], L("Убрать из плейлиста")) : ""}${no ? line("unban", ["no"], L("Снова разрешить")) : line("banit", ["no"], L("Больше не включать"))}${t.artist_id ? isBarred(t.artist_id) ? line("unbar", ["no"], L("Снова включать артиста"), t.artist_id) : line("bar", ["man"], L("Не включать артиста"), t.artist_id) : ""}`);
   const facts = [[L("Жанр"), f?.genres?.join(", ") || GENRE[t.genre]], [L("Длина"), fmt(t.duration)], [L("Сколько раз слушал"), c && !c.error && String(c.plays)], [L("Впервые"), c?.first && new Date(c.first * 1000).toLocaleDateString(document.documentElement.lang, {day: "numeric", month: "long", year: "numeric"})]].filter(x => x[1]);
   const quick = (act, icon, text, cls = "") => b(act, t.id, "qk " + cls, ic(...icon) + `<span>${text}</span>`);
   fill(dlg(), `${b("close", "", "ib shut", ic("wclose"), L("Закрыть"))}<div class="top">${img(t)}<div><h2>${esc(t.title)}</h2>${t.artist_id ? b("artist", t.artist_id, "who1", esc(t.artist)) : esc(t.artist)}<p class="m s">${esc([f?.album, f?.year].filter(Boolean).join(", "))}</p></div></div>
-    <div class="chips">${b("one", t.id, "btn", ic("play", "f") + L("Слушать"))}${b("share", t.id, "chip tall ico", ic("send") + L("Поделиться"))}</div><div class="qks">${quick("later", ["after"], L("Следующей"))}${quick("like", ["heart", on ? "f" : ""], L("Любимое"), on ? "on" : "")}${quick("add", ["plus"], L("В плейлист"))}${no ? quick("unban", ["no"], L("Разрешить"), "on") : quick("banit", ["no"], L("Не включать"))}</div>
+    <div class="chips">${b("one", t.id, "btn", ic("play", "f") + L("Слушать"))}${b("share", t.id, "chip tall ico", ic("send") + L("Поделиться"))}${t.artist_id ? barB(t.artist_id) : ""}</div><div class="qks">${quick("later", ["after"], L("Следующей"))}${quick("like", ["heart", on ? "f" : ""], L("Любимое"), on ? "on" : "")}${quick("add", ["plus"], L("В плейлист"))}${no ? quick("unban", ["no"], L("Разрешить"), "on") : quick("banit", ["no"], L("Не включать"))}</div>
     <dl>${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
     ${mine.length ? `<p class="m s">${L("Уже в плейлистах")}</p><div class="chips">${mine.map(p => b("pl", p.id, "chip", esc(p.name))).join("")}${from ? b("unput", t.id, "chip", L("Убрать из плейлиста")) : ""}</div>` : ""}
     <h2 class="hd2">${L("Похожие песни")}${near?.tracks?.length ? b("allnear", "", "m s", L("Включить все")) : ""}</h2>${!near ? load3 : near.tracks?.length ? `<ul>${near.tracks.slice(0, 6).map(x => `<li class="tr">${b("song", x.id, "", img(x) + two(x))}${b("one", x.id, "ib", ic("play", "f"), L("Слушать"))}</li>`).join("")}</ul>` : `<p class="empty">${esc(near.error || L("Сейчас ничего не нашлось. Попробуй позже."))}</p>`}<p class="s">${link(t)}</p>`);
@@ -849,9 +874,9 @@ let G = null, gTimer, editKey = false;
 let pair = "", pairTimer, eye = null;
 function pairOff() { clearTimeout(pairTimer); pair = ""; }
 function scanOff() { eye?.getTracks().forEach(t => t.stop()); eye = null; if ($("#scan").open) $("#scan").close(); }
-async function scan() {
+async function scan(kind = "OFFLOOP1|") {
   const d = $("#scan");
-  fill(d, `<h2>${L("Наведи камеру на QR-код")}</h2><video muted playsinline></video><p class="m s" role="status">${L("На ПК он в «Настройки» → «Google» → «Подключить телефон».")}</p><div class="ft">${b("noscan", "", "chip tall", L("Отмена"))}</div>`);
+  fill(d, `<h2>${L("Наведи камеру на QR-код")}</h2><video muted playsinline></video><p class="m s" role="status">${kind === "OFFLOOP1|" ? L("На ПК он в «Настройки» → «Google» → «Подключить телефон».") : L("На ПК он в «Настройки» → «Данные и сброс» → «Показать код».")}</p><div class="ft">${b("noscan", "", "chip tall", L("Отмена"))}</div>`);
   d.showModal();
   const video = $("video", d), end = Date.now() + 120000;
   try {
@@ -867,20 +892,29 @@ async function scan() {
     if (w) {
       c.width = w * k; c.height = h * k; g.drawImage(video, 0, 0, c.width, c.height);
       const code = window.jsQR(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height, {inversionAttempts: "dontInvert"});
-      if (code?.data.startsWith("OFFLOOP1|")) { scanOff(); return join(code.data); }
+      if (code?.data.startsWith(kind)) { scanOff(); return kind === "OFFLOOP1|" ? join(code.data) : exchange(code.data); }
       if (code?.data) $("[role=status]", d).textContent = L("Это другой QR-код. Нужен тот, что показывает Offloop на ПК.");
     }
     await new Promise(r => setTimeout(r, 120));
   }
 }
+async function exchange(text) {
+  toast(L("Обмениваюсь с ПК…"));
+  try { await gained(await api("POST", "swap/join", {text})); render(); } catch (e) { toast(e.message); }
+}
 async function join(text) {
   toast(L("Подключаю…"));
   try { await google("join", {text}); editKey = false; watchGoogle(); render(); toast(L("Готово, Google подключён")); } catch (e) { toast(e.message); }
 }
+async function reload(past = true) { // любимое и плейлисты изменились не здесь
+  const {settings, history, ...rest} = await api("GET", "state"), was = ctx && list(ctx.p)?.tracks[ctx.n]?.id; Object.assign(S, rest, past ? {history} : {});
+  const at = was ? list(ctx?.p)?.tracks.findIndex(t => t.id === was) ?? -1 : -1; if (at >= 0) ctx.n = at; // песни сдвинулись, место в очереди то же
+  [S.liked, S.banned, S.history, ...S.playlists.map(p => p.tracks)].forEach(know);
+}
 async function google(what, body) {
   const r = what ? await api("POST", "google/" + what, body) : await api("GET", "google"), changed = G && r.rev !== G.rev;
   G = r;
-  if (changed) { const {settings, history, ...rest} = await api("GET", "state"); Object.assign(S, rest); [S.liked, S.banned, ...S.playlists.map(p => p.tracks)].forEach(know); }
+  if (changed) await reload(false);
   render();
 }
 // Открыли приложение или медиатеку: сразу забрать то, что добавили на другом устройстве. На телефоне зовёт MainActivity
@@ -992,6 +1026,7 @@ function words() {
     tasteView()
     + col(L("Как часто экспериментировать"), L("Обычно Offloop включает похожее на то, что тебе нравится, и лишь иногда пробует другой жанр. «Сам»: частоту подберёт по твоим реакциям. Первые песни всегда без экспериментов"), seg("power", POWER))
     + flip("holidays", L("Праздничные сюрпризы"), L("Карточка на главной под Новый год, День влюблённых и Хэллоуин"))
+    + flip("noai", L("Не включать музыку ИИ"), L("По открытым спискам loved.music и Soul Over AI. Артисты, которых ты любишь, останутся"))
     + flip("open", L("Сразу показывать следующую"), L("Если сюрпризы не нужны"))
     + col(L("Повторять песни, которые уже играли"), L("Касается только сюрпризов. Сам ты можешь включить любую песню"), seg("rest", [[0, L("Никогда")], [1, L("Через день")], [3, L("3 дня")], [7, L("7 дней")], [30, L("30 дней")]]))
     + col(L("Когда плейлист закончился"), "", seg("after", [["wow", L("Удивлять")], ["loop", L("Начать сначала")], ["stop", L("Остановиться")]]))
@@ -1019,15 +1054,19 @@ function words() {
   keys: ["kbd", L("Клавиши"), () => `${L("Удиви меня:")} ${keyName(cfg.keys.wow)}${L(", пауза:")} ${keyName(cfg.keys.toggle)}`, () => `<p class="m" style="margin:10px 0">${L("Нажми на клавишу справа, затем новую на клавиатуре.")}</p>` + Object.keys(DO).map(k => row(DO[k], "", b("rec", k, "chip key " + (rec === k ? "rec" : ""), rec === k ? L("Нажми…") : esc(keyName(cfg.keys[k])), DO[k] + L(": изменить клавишу")))).join("")],
   goog: ["sync", "Google", () => G?.on ? L(G.error) || L("Любимое и плейлисты как в YouTube Music") : L("Общие плейлисты и любимое на всех устройствах"), googleView],
   data: ["box", L("Данные и сброс"), () => S.banned.length ? `${L("Не включаем песен:")} ${S.banned.length}` : L("Всё хранится на этом устройстве"), () =>
-    row(L("Сохранить настройки в файл"), L("Чтобы перенести на другое устройство"), b("save", "", "chip", L("Сохранить")))
-    + row(L("Загрузить настройки из файла"), "", b("open", "", "chip", L("Выбрать файл")))
+    swapView()
+    + row(L("Сохранить копию"), L("История, вкус, любимое, плейлисты и настройки одним файлом. Вход в Google в неё не попадает"), b("copy", "", "chip", L("Сохранить")))
+    + row(L("Загрузить из файла"), L("Копия добавится к тому, что уже есть, ничего не удалив. Файл настроек тоже подойдёт"), b("open", "", "chip", L("Выбрать файл")))
+    + row(L("Сохранить только настройки"), "", b("save", "", "chip", L("Сохранить")))
     + gap + row(L("Очистить историю"), L("Offloop забудет, что играло и чему научился"), b("wipe", "", "chip", L("Очистить")))
     + row(L("Вернуть обычные настройки"), L("Музыка и плейлисты останутся"), b("reset", "", "chip", L("Вернуть")))
-    + `<h2>${L("Больше не включать")}</h2>` + (S.banned.length ? `<ul>${S.banned.map(t => `<li class="set">${two(t)}${b("unban", t.id, "chip", L("Вернуть"))}</li>`).join("")}</ul>` : `<p class="empty" style="padding-top:0">${L("Пусто. Сюда попадают песни после кнопки «Больше не включать».")}</p>`)],
+    + `<h2>${L("Больше не включать")}</h2>` + (S.banned.length ? `<ul>${S.banned.map(t => `<li class="set">${two(t)}${b("unban", t.id, "chip", L("Вернуть"))}</li>`).join("")}</ul>` : `<p class="empty" style="padding-top:0">${L("Пусто. Сюда попадают песни после кнопки «Больше не включать».")}</p>`)
+    + (S.barred.length ? `<h2>${L("Артисты, которых не включаю")}</h2><ul>${S.barred.map(x => `<li class="set">${b("artist", x.id, "el", esc(x.name || "?"))}${b("unbar", x.id, "chip", L("Вернуть"))}</li>`).join("")}</ul>` : "")],
   about: ["info", L("О программе"), () => U.version ? `${L("Вышла новая версия:")} ${U.version}` : "Offloop " + S.version, () =>
     `<div class="aboutme">${LOGO}<div><b>Offloop</b><p class="m s">${L("Музыка, которой ты ещё не слышал")}</p></div></div>` + (U.on ? row(`Offloop ${S.version}`, U.version ? `${L("Вышла новая версия:")} ${esc(U.version)}. ${upText()}` : U.error ? esc(L(U.error)) : L("Обновления приходят с GitHub"), U.version ? upB() : b("upcheck", "", "chip", L("Проверить"))) + flip("updates", L("Обновлять автоматически"), phone ? L("Offloop сам найдёт новую версию и предложит поставить") : L("Новая версия скачается сама и встанет, когда выйдешь из Offloop")) : "")
     + gap + row(L("Музыка"), L("YouTube Music. Альбом и год: Deezer. Тексты: LRCLIB. Права принадлежат авторам и артистам. Offloop не связан с этими сервисами."), "")
-    + row(L("Данные"), L("Настройки и история хранятся только на этом устройстве. Рекламы и слежки нет. YouTube, Deezer и LRCLIB видят запросы песен и твой IP-адрес, но не твоё имя. У GitHub Offloop спрашивает, нет ли новой версии. Если войти в Google, туда попадут только твои плейлисты и любимое."), "")
+    + row(L("Списки ИИ-артистов"), `<a href="https://loved.music" target="_blank" rel="noreferrer">loved.music</a>, <a href="https://souloverai.com" target="_blank" rel="noreferrer">Soul Over AI</a>. ${L("Лицензия CC BY 4.0")}`, "")
+    + row(L("Данные"), L("Настройки и история хранятся только на этом устройстве. Рекламы и слежки нет. YouTube, Deezer и LRCLIB видят запросы песен и твой IP-адрес, но не твоё имя. У GitHub Offloop спрашивает новую версию и список ИИ-артистов, у PyPI новую библиотеку звука, а сервис из твоей ссылки видит, какой плейлист ты переносишь. Если войти в Google, туда попадут только твои плейлисты и любимое."), "")
     + row(L("Лицензия"), L("Свободная программа, GPL-3.0. Поставляется без гарантий."), `<a class="chip lnk" href="https://github.com/DezFix/Offloop" target="_blank" rel="noreferrer">GitHub</a>`)
     + gap + row(L("Приветствие"), L("Язык, жанры и сюрпризы за три шага"), b("hi", "0", "chip", L("Открыть")))
     + row(L("Поддержать"), L("Offloop бесплатный. Если он нашёл тебе хорошую песню, можно угостить автора кофе"), kofi("chip lnk", "Ko-fi"))]
@@ -1206,6 +1245,43 @@ function choosePl(id) {
   if (!id) $("input", dlg()).focus();
 }
 
+// ---------- плейлист из другого сервиса: сервер ищет песни, окно показывает, сколько готово
+let bringing = null, bringUrl = "", bringTaste = true;
+function bringView() {
+  const d = dlg(), x = bringing; if (!d.open || d.className !== "bring") return;
+  const close = text => `<div class="ft">${b("close", "", "chip tall", text)}</div>`;
+  if (x?.busy) return fill(d, `<h2>${L("Переношу")}${x.name ? L(" «") + esc(x.name) + L("»") : "…"}</h2><p class="m" role="status">${x.total ? `${L("Найдено и проверено песен:")} ${x.done} ${L("из")} ${x.total}` : L("Открываю ссылку…")}</p><div class="learn"><i style="width:${x.total ? x.done / x.total * 100 : 3}%"></i></div>${close(L("Спрятать"))}`);
+  if (x?.playlist) return fill(d, `<h2>${L("Готово")}</h2><p class="m">${L("«")}${esc(x.name)}${L("»")}. ${L("Песен:")} ${list(x.playlist)?.tracks.length ?? 0} ${L("из")} ${x.total}</p>${x.cut ? `<p class="note">${L("Без входа этот сервис показывает только первые 100 песен. Остальное можно разбить на плейлисты поменьше.")}</p>` : ""}${x.missed.length ? `<p class="m s">${L("Не нашлись в YouTube Music:")}</p><ul class="missed m s">${x.missed.map(t => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}<div class="ft">${b("openpl", x.playlist, "btn", L("Открыть плейлист"))}${b("close", "", "chip tall", L("Закрыть"))}</div>`);
+  if (fill(d, `<h2>${L("Перенести плейлист")}</h2><p class="m">${L("Вставь ссылку на плейлист или альбом из Spotify, Apple Music, Deezer или YouTube Music. Он должен быть открыт для всех.")}</p>${x?.error ? `<p class="note">${esc(L(x.error))}</p>` : ""}<form data-form="bring"><input class="txt" name="url" inputmode="url" maxlength="2000" placeholder="https://…" aria-label="${L("Ссылка на плейлист")}" autocomplete="off"><button class="btn">${L("Перенести")}</button></form>${row(L("Учесть в моём вкусе"), L("Offloop начнёт подбирать похожее. Выключи, если плейлист чужой"), sw("bringtaste", "", bringTaste, L("Учесть в моём вкусе")))}${close(L("Отмена"))}`)) $("input", d).value = bringUrl;
+}
+async function watchBring() {
+  while (bringing?.busy) { bringView(); await new Promise(r => setTimeout(r, 700)); bringing = await api("GET", "import").catch(() => bringing); }
+  if (bringing?.playlist) { await reload(); pick(); if (!dlg().open || dlg().className !== "bring") toast(`${L("Плейлист перенесён:")} ${bringing.name}`); }
+  else if (bringing?.error && !(dlg().open && dlg().className === "bring")) toast(L(bringing.error));
+  render(); bringView();
+}
+// ---------- копия данных и обмен с другим устройством
+function saveFile(name, text) {
+  if (phone) return phone.save(name, text);
+  const l = document.createElement("a"); l.href = URL.createObjectURL(new Blob([text], {type: "application/json"})); l.download = name; l.click(); setTimeout(() => URL.revokeObjectURL(l.href), 5000);
+}
+async function gained(r) { // что прибавилось после копии или обмена
+  await reload(); toast(`${L("Готово. Новых песен в истории:")} ${r.songs}, ${L("любимых:")} ${r.likes}, ${L("плейлистов:")} ${r.lists}`); refresh(); return pick();
+}
+let swapQR = "", swapTimer;
+function swapOff() { clearTimeout(swapTimer); swapQR = ""; api("POST", "swap/close").catch(() => {}); }
+function watchSwap() {
+  swapTimer = setTimeout(async () => {
+    const r = await api("GET", "swap").catch(() => null); if (!swapQR) return;
+    if (r?.done) { swapQR = ""; await gained(r.done); return render(); }
+    if (r && !r.open) { swapQR = ""; return render(); }
+    watchSwap();
+  }, 1500);
+}
+const swapView = () => phone ? row(L("Обменяться с ПК"), L("История, вкус, любимое и плейлисты станут общими. Код покажет ПК: «Настройки» → «Данные и сброс»"), b("swapscan", "", "chip", L("Сканировать")))
+  : swapQR ? `<div class="pair"><div class="qr">${swapQR}</div><div><b>${L("Обмен с телефоном")}</b><ol class="steps"><li>${L("Подключи телефон к тому же Wi-Fi.")}</li><li>${L("На телефоне открой «Настройки» → «Данные и сброс».")}</li><li>${L("Нажми «Сканировать» и наведи камеру сюда.")}</li></ol><p class="m s">${L("Если Windows спросит про сеть, разреши доступ в частных сетях. Код действует пять минут.")}</p>${b("swap", "", "chip", L("Спрятать"))}</div></div>`
+  : row(L("Обменяться с телефоном"), L("История, вкус, любимое и плейлисты станут общими. Телефон прочитает QR-код"), b("swap", "", "chip", L("Показать код")));
+
 async function setItem(p, id) {
   const at = p.tracks.findIndex(t => t.id === id), on = at < 0;
   await api(on ? "PUT" : "DELETE", `playlists/${p.id}/${encodeURIComponent(id)}`);
@@ -1320,6 +1396,13 @@ const ACT = {
   },
   async ban() { if (!cur) return; const t = cur.track; cur.banned = true; await mark("ban", t, true); toast(`${L("«")}${t.title}${L("» больше не включится")}`); await forward(); },
   unban: v => mark("ban", T.get(v), false),
+  async bar(v) { // сам артист остаётся в поиске, а играющую песню пропускаем
+    shutSong(); S.barred = (await api("PUT", `artists/${encodeURIComponent(v)}/ban`)).barred;
+    toast(`${L("Сам больше не включу:")} ${S.barred.find(x => x.id === v)?.name || ""}`); fresh = fresh.filter(t => t.artist_id !== v);
+    if (cur?.track.artist_id === v && playing) { cur.banned = true; if (!queued()) await pick(); return forward(); }
+    return pick();
+  },
+  async unbar(v) { S.barred = (await api("DELETE", `artists/${encodeURIComponent(v)}/ban`)).barred; },
   peek() { peek = !peek; render(); $$(".next .row").forEach(swap); }, other: () => pick(nxt ? [nxt.track.id] : []), repick: () => pick(),
   ytlist(v) { view.list = found.lists.find(p => p.id === v); found.tracks = null; search(0); },
   love(v) { const l = cfg.love; return change({love: l.includes(v) ? l.filter(x => x !== v) : [...l, v]}).then(() => pick()); },
@@ -1335,7 +1418,7 @@ const ACT = {
   goff() { if (!G.on) return google("off"); pairOff(); ask(L("Отключить Google?"), L("Песни и плейлисты останутся и здесь, и в YouTube, но перестанут меняться вместе.") + (G.guest ? "" : " " + L("Устройства, подключённые по QR-коду, тоже отключатся.")), L("Отключить"), () => google("off")); },
   glist: v => google("list", {id: v, on: !G.lists.find(x => x.remote === v).on}),
   cfg(v) { const i = v.indexOf(":"), k = v.slice(0, i), r = change({[k]: JSON.parse(v.slice(i + 1))}); if (["eq", "lowcut", "highcut"].includes(k)) soundChanged(); return ["power", "rest"].includes(k) ? r.then(() => pick()) : r; },
-  flip(k) { const r = change({[k]: !cfg[k]}); if (k === "open") peek = cfg.open; if (["level", "same", "eqon"].includes(k)) soundChanged(); return r; },
+  flip(k) { const r = change({[k]: !cfg[k]}); if (k === "open") peek = cfg.open; if (k === "noai") return r.then(() => pick()); if (["level", "same", "eqon"].includes(k)) soundChanged(); return r; },
   sleep(v) { sleep = v; left = v * 60; },
   cycle(k) { // плитка на телефоне: следующее значение
     if (k === "sleep") return ACT.sleep(SLEEP[(SLEEP.indexOf(sleep) + 1) % SLEEP.length]);
@@ -1346,13 +1429,20 @@ const ACT = {
   move(v) { const [i, d] = v.split(":").map(Number), h = cfg.home.map(x => [...x]); [h[i], h[i + d]] = [h[i + d], h[i]]; return change({home: h}); },
   rec(v) { rec = rec === v ? null : v; },
   plname(v) { const i = $("form input", dlg()); i.value = v; i.focus(); },
+  bring() { if (!bringing?.busy) bringing = null; const d = dlg(); song = null; d.className = "bring"; d.html = ""; if (!d.open) d.showModal(); bringView(); $("input", d)?.focus(); },
+  bringtaste() { bringUrl = $("input", dlg()).value; bringTaste = !bringTaste; bringView(); },
+  openpl(v) { dlg().close(); ACT.pl(v); },
+  async playmix(k) { if (made["mix-" + k]?.day !== new Date().toDateString()) await loadMix(k); return made["mix-" + k]?.tracks.length ? ACT.plplay(`mix-${k}:0`) : ACT.wow(); },
+  async copy() { saveFile(`offloop-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(await api("GET", "backup"))); },
+  async swap() { if (swapQR) return swapOff(); swapQR = (await api("POST", "swap/open")).svg; watchSwap(); },
+  swapscan() { scan("OFFLOOP2|"); },
   add: v => choosePl(v), newpl: () => choosePl(""),
   async item(v) { const i = v.indexOf("|"), id = v.slice(i + 1); await setItem(list(v.slice(0, i)), id); choosePl(id); },
-  droppl(v) { const p = list(v); ask(`${L("Удалить «")}${p.name}${L("»?")}`, L("Исчезнет только список. Сами песни и любимое останутся."), L("Удалить"), async () => { await api("DELETE", "playlists/" + p.id); S.playlists = S.playlists.filter(x => x !== p); if (ctx?.p === p.id) ctx = null; view.v = "lib"; }); },
+  droppl(v) { const p = list(v); ask(`${L("Удалить «")}${p.name}${L("»?")}`, L("Исчезнет только список. Сами песни и любимое останутся."), L("Удалить"), async () => { await api("DELETE", "playlists/" + p.id); S.playlists = S.playlists.filter(x => x !== p); S.resume = S.resume.filter(r => r.id !== String(p.id)); if (ctx?.p === p.id) ctx = null; view.v = "lib"; }); },
   wipe() { ask(L("Очистить историю?"), L("Offloop забудет, что играло и какие переходы тебе нравятся. Вернуть это нельзя. Любимое и плейлисты останутся."), L("Очистить"), async () => { await api("POST", "history/clear"); S.history = []; past = []; if (cur) cur.play = cur.play && null; await pick(); }); },
   reset() { ask(L("Вернуть обычные настройки?"), L("Вид, звук, клавиши и правила сюрпризов станут как после установки."), L("Вернуть"), async () => { cfg = S.settings = (await api("POST", "settings/reset")).settings; if (graph) wire(); els.forEach(loud); await pick(); }); },
   yes() { const f = dlg().then; dlg().close(); return f?.(); }, close() { dlg().close(); },
-  save() { if (phone) return phone.save("offloop-settings.json", JSON.stringify(cfg, null, 2)); const l = document.createElement("a"); l.href = URL.createObjectURL(new Blob([JSON.stringify(cfg, null, 2)], {type: "application/json"})); l.download = "offloop-settings.json"; l.click(); setTimeout(() => URL.revokeObjectURL(l.href), 5000); },
+  save() { saveFile("offloop-settings.json", JSON.stringify(cfg, null, 2)); },
   open() { $("#file").click(); }
 };
 async function act(name, v) {
@@ -1369,6 +1459,11 @@ document.addEventListener("submit", async e => {
   e.preventDefault(); const f = e.target;
   if (f.dataset.form === "key") {
     try { await google("client", {id: f.elements.id.value, secret: f.elements.secret.value}); editKey = false; await google("connect"); watchGoogle(); } catch (x) { sayError(x); render(); }
+    return;
+  }
+  if (f.dataset.form === "bring") {
+    bringUrl = f.elements.url.value.trim(); if (!bringUrl) return f.elements.url.focus();
+    try { bringing = await api("POST", "import", {url: bringUrl, taste: bringTaste}); bringUrl = ""; watchBring(); } catch (x) { bringing = {error: x.message}; bringView(); }
     return;
   }
   const name = f.elements.name.value.trim(), id = f.dataset.id;
@@ -1400,9 +1495,10 @@ document.addEventListener("change", async e => {
   if (e.target.dataset.t === "seek") { e.target.held = false; lastPos = +e.target.value; el().currentTime = lastPos; tick(); tellPhone(true); }
   if (e.target.id === "file" && e.target.files[0]) {
     try {
-      const values = JSON.parse(await e.target.files[0].text()), r = await api("PATCH", "settings", values);
-      cfg = S.settings = r.settings; if (graph) wire(); els.forEach(loud); toast(r.ignored.length ? L("Настройки загружены, часть значений не подошла") : L("Настройки загружены")); pick();
-    } catch (x) { toast(x instanceof ApiError ? x.message : L("Это не файл настроек Offloop")); }
+      const values = JSON.parse(await e.target.files[0].text());
+      if (values.offloop) { const r = await api("POST", "backup", values); cfg = S.settings = r.settings; if (graph) wire(); els.forEach(loud); await gained(r); }
+      else { const r = await api("PATCH", "settings", values); cfg = S.settings = r.settings; if (graph) wire(); els.forEach(loud); toast(r.ignored.length ? L("Настройки загружены, часть значений не подошла") : L("Настройки загружены")); pick(); }
+    } catch (x) { toast(x instanceof ApiError ? x.message : L("Это не файл Offloop")); }
     e.target.value = ""; render();
   }
 });
@@ -1437,7 +1533,7 @@ setInterval(() => {
   } else retryIn = 0;
   if (playing && left && !--left) { sleep = "0"; const e = el(); ramp(e, 0, 4, () => { pause(); e.gain = 1; loud(e); render(); toast(L("Таймер сна остановил музыку")); }); }
 }, 1000);
-addEventListener("pagehide", () => { saveSpot(); finish(); });
+addEventListener("pagehide", () => { saveSpot(); if (cur?.heard >= 30) finish(); }); // закрыли в начале песни: это не пропуск
 $("#scan").addEventListener("close", scanOff);
 dlg().addEventListener("close", () => { if (dlg().open) return; song = null; if (dlg().className === "upd") upLater = U.version; });
 addEventListener("focus", catchUp);
@@ -1452,7 +1548,7 @@ small.addEventListener("change", render); light.addEventListener("change", rende
     if (S.history[0]) cur = {track: S.history[0], heard: 0, play: null, by: S.history[0].by};
     if (cur && S.spot?.id === cur.track.id) lastPos = S.spot.at;
     if (!cfg.welcomed) view.step = 0;
-    render(); media();
+    render(); media(); phone?.ready?.();
     if (desk) askWindow();
     google().then(watchGoogle).catch(() => {});
     setTimeout(opened, 1500);

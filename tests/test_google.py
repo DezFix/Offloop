@@ -1,11 +1,13 @@
 """Синхронизация с подделанным сервером Google: он помнит любимое и плейлисты, как настоящий."""
 
+import threading
+
 import pytest
 
 from offloop.app import create_app
 from offloop.db import Store
 from offloop.google import MANY, SETTLE, Google, merge, seconds, to_song
-from offloop.youtube import parse
+from offloop.youtube import Offline, parse
 
 HEAD = {"X-Offloop": "1"}
 
@@ -31,7 +33,7 @@ class Cloud:
     def __init__(self):
         self.likes, self.lists, self.names, self.lectures = [], {}, {}, set()
         self.quota, self.waiting, self.rows, self.writes = 10**6, 1, 0, 0
-        self.hide_likes = set()
+        self.hide_likes, self.channel = set(), "UCme"
 
     def post(self, url, data, timeout):
         if url.endswith("device/code"):
@@ -51,7 +53,7 @@ class Cloud:
             if self.quota < 0:
                 return refuse(403, "quotaExceeded")
         if what == "channels":
-            return Answer(data={"items": [{"snippet": {"title": "Me"}}]})
+            return Answer(data={"items": [{"id": self.channel, "snippet": {"title": "Me"}}]})
         if what == "videos/getRating":
             return Answer(data={"items": [{"videoId": i, "rating": "like" if i in self.likes else "none"} for i in params["id"].split(",")]})
         if what == "videos/rate":
@@ -322,3 +324,123 @@ def test_rename_goes_both_ways(env):
     cloud.names["P1"] = "Из YouTube"
     g.sync()
     assert cloud.names["P1"] == "Из YouTube" and store.playlists()[0]["name"] == "Из YouTube"
+
+
+def test_new_playlist_does_not_inherit_the_link_of_a_deleted_one(env):
+    store, cloud, g = env
+    cloud.put("P1", "Старое", ["a", "b"])
+    g.sync()
+    later(store)
+    store.drop_playlist(store.playlists()[0]["id"])
+    new = store.add_playlist("Новое")  # SQLite выдаёт новому плейлисту освободившийся номер
+    store.set_item(new, song(store, "z"), True)
+    g.sync()
+    assert cloud.names["P1"] == "Старое" and [i for _, i in cloud.lists["P1"]] == ["a", "b"]
+    made = next(r for r, n in cloud.names.items() if n == "Новое")
+    assert [i for _, i in cloud.lists[made]] == ["z"]
+
+
+def test_deleted_playlist_can_be_switched_on_again(env):
+    store, cloud, g = env
+    cloud.put("P1", "Один", ["a"])
+    cloud.put("P2", "Два", ["b"])
+    g.sync()
+    store.drop_playlist(next(p["id"] for p in store.playlists() if p["name"] == "Один"))
+    g.sync()
+    store.set_google_list("P1", on=True)
+    g.sync()
+    assert g.error == "" and items(store, "Один") == ["a"]
+
+
+def test_song_refused_by_google_stays_here(env):
+    store, cloud, g = env
+    playlist = store.add_playlist("Моё")
+    store.set_item(playlist, song(store, "closed"), True)
+    store.set_mark("yt:closed", "like", True)
+    real = cloud.request
+
+    def request(method, url, params, json, timeout, headers):
+        if method == "POST" and ("playlistItems" in url or url.endswith("rate")):
+            cloud.writes += 1
+            return refuse(404, "videoNotFound")
+        return real(method, url, params, json, timeout, headers)
+
+    cloud.request = request
+    g.sync()
+    writes = cloud.writes
+    for _ in range(2):
+        later(store)
+        g.sync()
+    assert items(store, "Моё") == ["closed"] and liked(store) == {"closed"}
+    assert cloud.writes == writes  # и не просим о ней каждый раз
+
+
+def test_other_account_does_not_delete_songs(env):
+    store, cloud, g = env
+    cloud.likes = ["a", "b"]
+    cloud.put("P1", "Утро", ["m"])
+    g.sync()
+    later(store)
+    other = Cloud()
+    other.channel, other.waiting = "UCother", 0
+    g.http = other
+    g.connect()
+    assert g.poll()
+    g.sync()
+    assert liked(store) == {"a", "b"} and items(store, "Утро") == ["m"]
+
+
+def test_lost_connection_does_not_stop_sign_in(env, monkeypatch):
+    store, cloud, g = env
+    store.set_google(refresh="")
+    g.connect()
+    answers = iter([Offline("нет сети"), True])
+
+    def poll():
+        x = next(answers)
+        if isinstance(x, Exception):
+            raise x
+        g.flow = None
+        return x
+
+    class Stop(BaseException):
+        pass
+
+    def wait(_):
+        raise Stop
+
+    monkeypatch.setattr(g, "poll", poll)
+    monkeypatch.setattr(g.wake, "wait", wait)
+    done = []
+    monkeypatch.setattr(g, "sync", lambda: done.append(1))
+    with pytest.raises(Stop):
+        g.run()
+    assert done == [1, 1]  # после входа и ещё раз на обычном круге
+
+
+def test_sync_button_works_while_songs_are_being_searched(env):
+    store, cloud, g = env
+    started, free = threading.Event(), threading.Event()
+
+    class Slow:
+        def explore(self, video):
+            started.set()
+            free.wait(10)
+            return {}
+
+        def songs_of(self, genre):
+            return []
+
+        def facts(self, track):
+            return {}
+
+    synced = threading.Event()
+    g.sync = lambda force=False: synced.set() if force else None
+    http = create_app(store, Slow(), Slow(), google=g).test_client()
+    http.post("/api/plays", json={"track": song(store, "x")}, headers=HEAD)
+    try:
+        assert started.wait(5)
+        http.post("/api/google/sync", json={"force": True}, headers=HEAD)
+        assert synced.wait(2)
+    finally:
+        free.set()

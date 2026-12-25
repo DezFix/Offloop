@@ -270,3 +270,36 @@ def test_old_users_are_counted_from_their_first_song(tmp_path):
     store = Store(tmp_path / "t.db")
     assert store.days() == 20
     store.close()
+
+
+def test_removed_like_is_forgotten_in_old_plays_too(env):
+    http, store, _ = env
+    first = ask(http).json["track"]["id"]
+    listen(http, first)
+    http.put(f"/api/marks/like/{first}", headers=HEAD)
+    listen(http, first, heard=40)
+    http.delete(f"/api/marks/like/{first}", headers=HEAD)
+    values = [r["value"] for r in store.db.execute("SELECT value FROM play ORDER BY id")]
+    assert values == [0.4, 0]
+
+
+def test_new_for_you_shows_only_unheard(env):
+    http, store, _ = env
+    ask(http)
+    old = [t.id for t in store.pool()]
+    for i in old[:-3]:
+        store.add_play(i, None, [], False)
+    with store.db as db:
+        db.execute("UPDATE play SET at=at-30*86400")
+    http.patch("/api/settings", json={"rest": 1}, headers=HEAD)
+    shown = {t["id"] for t in http.get("/api/fresh").json["tracks"]}
+    assert not shown & set(old[:-3])
+
+
+def test_deleted_playlist_takes_its_place_along(env):
+    http, store, _ = env
+    track = ask(http).json["track"]["id"]
+    p = store.add_playlist("A")
+    store.save_resume(str(p), {"name": "A", "kind": "", "at": track, "tracks": []})
+    http.delete(f"/api/playlists/{p}", headers=HEAD)
+    assert store.resumes() == []

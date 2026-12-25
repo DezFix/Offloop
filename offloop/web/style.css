@@ -300,3 +300,5 @@ input[data-t=seek]::-moz-range-track,input[data-t=vol]::-moz-range-track{backgro
 #bar .edge{position:absolute;inset:0 0 auto;height:4px;cursor:ns-resize;-webkit-app-region:no-drag;app-region:no-drag}
 .desk body{display:flex;flex-direction:column} .desk #app{height:auto;flex:1;min-height:0} .desk .pc .logo{display:none}
 .totop{position:fixed;z-index:1;translate:-50% 0;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--mini);color:var(--text);border:1px solid var(--line);box-shadow:0 6px 20px rgb(0 0 0/.35)} .totop:hover{background:var(--hover)} .totop .turn{transform:rotate(180deg)}
+.missed{max-height:180px;overflow:auto;margin:6px 0 0;padding-left:18px;list-style:disc;scrollbar-color:var(--line) transparent} dialog.bring .set{margin-top:12px} dialog.bring .learn{margin-top:14px}
+.set>button.chip{flex:none;white-space:nowrap}

@@ -24,6 +24,7 @@ TIMEOUT = 15
 EVERY = 15 * 60  # раз во сколько секунд сверяться
 PAUSE = 15  # после изменения ждём, не будет ли ещё
 SETTLE = 15 * 60  # столько Google может не показывать только что добавленное
+REFUSED = 10 * 365 * 86400  # песню Google не принял: столько не просим о ней снова и не считаем её удалённой
 MANY = 20  # удаление большего числа песен за раз требует подтверждения
 MUSIC = "10"  # категория «Музыка»
 LIKES = "likes"
@@ -127,7 +128,7 @@ class Google:
             return True
         if "refresh_token" in a:
             self.token, self.until = a["access_token"], time.time() + a.get("expires_in", 3600) - 60
-            self.store.set_google(refresh=a["refresh_token"])
+            self.store.set_google(refresh=a["refresh_token"], account="", guest="")  # войти могли и в другой аккаунт
             self.flow = None
             return True
         if a.get("error") == "slow_down":
@@ -246,9 +247,12 @@ class Google:
                 return
             self.busy, self.error, self.asks = True, "", None
             try:
-                if not self.store.google("account"):
-                    me = self.call("GET", "channels", part="snippet", mine="true").get("items") or []
-                    self.store.set_google(account=me[0]["snippet"]["title"] if me else "Google")
+                if not self.store.google("account") or not self.store.google("channel"):
+                    me = (self.call("GET", "channels", part="snippet", mine="true").get("items") or [{}])[0]
+                    channel, before = me.get("id") or "-", self.store.google("channel")
+                    if before and before != channel:  # песен прошлого аккаунта здесь нет, но это не значит, что их удалили
+                        self.store.forget_google_lists()
+                    self.store.set_google(account=me["snippet"]["title"] if me else "Google", channel=channel)
                 self._likes(force)
                 self._playlists(force)
                 self.store.set_google(last=str(time.time()))
@@ -257,6 +261,9 @@ class Google:
             except Offline as e:
                 log.info("Сверка с Google прервана: %s", e)
                 self.error = "Google не отвечает. Попробую позже"
+            except KeyError as e:  # плейлист исчез, пока шла сверка
+                log.info("Сверка с Google прервана, нет %s", e)
+                self.error = "Сверка не удалась. Попробую позже"
             finally:
                 self.busy = False
 
@@ -285,14 +292,16 @@ class Google:
             self.rev += 1
         for act in ("push", "unpush"):
             for i in sorted(plan[act]):
+                at = time.time()
                 try:
                     acts[act](i)
                     if act == "push":  # человек выбрал её в Offloop: значит, музыка, какую бы рубрику ни указал автор
                         store.set_google_kinds({i: True})
                 except KeyError as e:  # песню удалили или закрыли: остальные не страдают
                     log.info("Google пропустил %s: %s", i, e)
+                    at += REFUSED
                 if act == "push":
-                    store.set_google_base(key, {i}, time.time())
+                    store.set_google_base(key, {i}, at)
                 # убранное остаётся в base, пока Google его ещё показывает, иначе песня вернулась бы
 
     def _likes(self, force: bool) -> None:
@@ -430,9 +439,14 @@ class Google:
         """Запасной поток: ждёт подтверждения входа и сверяется, пока приложение открыто."""
         while True:
             try:
-                if self.flow:
-                    time.sleep(self.flow["step"])
-                    if self.poll():
+                if flow := self.flow:  # вход могут отменить в любой момент
+                    time.sleep(flow["step"])
+                    try:
+                        done = self.poll()
+                    except Offline as e:  # связь моргнула: код ещё действует, спрашиваем дальше
+                        log.info("Google не ответил про вход: %s", e)
+                        continue
+                    if done:
                         self.sync()
                     continue
                 self.sync()

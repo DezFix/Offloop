@@ -22,7 +22,7 @@ CHOICES = {
     "lowcut": (0, 40, 80, 120, 200),
     "highcut": (0, 16000, 12000, 8000, 5000),
 }
-FLAGS = ("open", "right", "level", "same", "motion", "eqon", "holidays", "welcomed", "thanked", "updates")
+FLAGS = ("open", "right", "level", "same", "motion", "eqon", "holidays", "welcomed", "thanked", "updates", "noai")
 RANGES = {"fade": (0, 12), "vol": (0, 100), "width": (0, 200)}
 BANDS, BAND_MAX = 10, 12  # полосы эквалайзера и предел в децибелах
 LISTS = {"off": tuple(GENRES), "love": tuple(GENRES)}
@@ -30,7 +30,7 @@ LISTS = {"off": tuple(GENRES), "love": tuple(GENRES)}
 
 def defaults() -> dict:
     return {
-        "power": "auto", "open": False, "rest": 0, "after": "wow", "off": [], "love": [], "holidays": True, "welcomed": False, "thanked": False, "updates": True,
+        "power": "auto", "open": False, "rest": 0, "after": "wow", "off": [], "love": [], "holidays": True, "welcomed": False, "thanked": False, "updates": True, "noai": True,
         "theme": "dark", "hot": "logo", "size": "mid", "motion": True, "right": True, "first": "home",
         "home": [[b, True] for b in BLOCKS],
         "fade": 4, "level": True, "same": True, "eq": "flat", "eqon": True, "bands": [0] * BANDS, "lowcut": 0, "highcut": 0, "width": 100, "lang": "auto", "tray": "close", "vol": 70,

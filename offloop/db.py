@@ -8,7 +8,9 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
+from uuid import uuid4
 
+from . import ailist
 from .core import DAY, History, Play, Track, fade
 from .holidays import ONLY_THEN
 
@@ -25,6 +27,8 @@ CREATE INDEX IF NOT EXISTS play_at ON play(at);
 CREATE TABLE IF NOT EXISTS mark(
   track TEXT NOT NULL REFERENCES track(id), kind TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY(track, kind));
 CREATE TABLE IF NOT EXISTS playlist(id INTEGER PRIMARY KEY, name TEXT NOT NULL, at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS artist_ban(artist TEXT PRIMARY KEY, name TEXT NOT NULL, at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS gone(what TEXT NOT NULL, key TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY(what, key)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS playlist_item(
   playlist INTEGER NOT NULL REFERENCES playlist(id) ON DELETE CASCADE, track TEXT NOT NULL REFERENCES track(id),
   at REAL NOT NULL, PRIMARY KEY(playlist, track));
@@ -46,7 +50,7 @@ CREATE TABLE IF NOT EXISTS find(
   at REAL NOT NULL, PRIMARY KEY(kind, track)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS setting(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
-VERSION = 3
+VERSION = 4
 OURS = "id LIKE 'yt:%'"  # песни убранных источников остаются в базе, но не показываются
 SEASONAL = "(SELECT track FROM holiday WHERE name IN ({}))".format(",".join(f"'{n}'" for n in ONLY_THEN))
 # общие новинки не подбирались под вкус: в обычный подбор они попадают, только если уже понравились
@@ -58,6 +62,7 @@ WORLDLY = ("(SELECT h.track FROM holiday h JOIN track w ON w.id=h.track WHERE h.
 
 TRACK_FIELDS = "id title artist artist_id mood genre duration art link".split()
 CORE_FIELDS = "id title artist artist_id mood genre".split()
+ALLOWED = "NOT barred(artist_id, artist, title)"  # артиста не запретили и это не ИИ: см. Store.barred
 
 
 def to_track(row) -> Track:
@@ -68,6 +73,7 @@ class Store:
     def __init__(self, path: str | Path):
         self.path = str(path)
         self._local = threading.local()
+        self._rules, self._ai, self._stale = {"off": True}, None, True
         with self.db as db:
             near = {r["name"] for r in db.execute("PRAGMA table_info(near)")}
             if near and "rank" not in near:  # база версии 0.2: место в списке неизвестно, похожие найдутся заново
@@ -78,6 +84,14 @@ class Store:
                 # до версии 3 интерфейс был только русский: у тех, кто им пользовался, язык сам не меняется
                 db.execute("INSERT OR IGNORE INTO setting VALUES('lang', '\"ru\"')")
             db.execute(f"PRAGMA user_version={VERSION}")
+            if "uid" not in {r["name"] for r in db.execute("PRAGMA table_info(playlist)")}:
+                # uid: один и тот же плейлист на разных устройствах; named: когда назван; taste: учитывать во вкусе
+                for column in ("uid TEXT NOT NULL DEFAULT ''", "named REAL NOT NULL DEFAULT 0", "taste INTEGER NOT NULL DEFAULT 0"):
+                    db.execute(f"ALTER TABLE playlist ADD COLUMN {column}")
+                db.execute("UPDATE playlist SET uid=lower(hex(randomblob(16))), named=at")
+            # до 0.3.12 связь с YouTube переживала удалённый плейлист и доставалась новому с тем же номером
+            db.execute('UPDATE google_list SET playlist=NULL, "on"=0 WHERE playlist NOT IN (SELECT id FROM playlist)')
+            self._stale = True  # до этого таблиц могло ещё не быть
             # когда начали пользоваться: у давних пользователей считаем с первой песни
             db.execute("INSERT OR IGNORE INTO info SELECT 'app', 'since', '{}', COALESCE(MIN(at), ?) FROM play", (time.time(),))
 
@@ -89,13 +103,73 @@ class Store:
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA journal_mode=WAL")
             db.execute("PRAGMA foreign_keys=ON")
+            db.create_function("barred", 3, self.barred)
             self._local.db = db
+        if self._stale:
+            self._stale = False
+            self._rules = self._load_rules(self._local.db)
         return self._local.db
 
     def close(self) -> None:
         if hasattr(self._local, "db"):
             self._local.db.close()
             del self._local.db
+
+    # ---------- кого не включать самому
+    def _load_rules(self, db) -> dict:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='artist_ban'").fetchone():  # база только создаётся
+            return {"off": True}
+        bans = db.execute("SELECT * FROM artist_ban").fetchall()
+        noai = db.execute("SELECT value FROM setting WHERE key='noai'").fetchone()
+        if self._ai is None:
+            known = db.execute("SELECT value FROM info WHERE id='ai' AND kind='list'").fetchone()
+            known = json.loads(known["value"]) if known else {}
+            self._ai = frozenset(known.get("names", ())), frozenset(known.get("songs", ()))
+        names, songs = self._ai if not noai or noai["value"] == "true" else (frozenset(), frozenset())
+        liked = db.execute("SELECT DISTINCT t.artist_id FROM mark m JOIN track t ON t.id=m.track WHERE m.kind='like'")
+        return {"ids": frozenset(r["artist"] for r in bans), "names": tuple(f", {r['name'].lower()}, " for r in bans if r["name"]),
+                "ai": names, "songs": songs, "loved": frozenset(r["artist_id"] for r in liked) - {""},
+                "off": not bans and not names, "seen": {}}
+
+    def barred(self, artist_id: str, artist: str, title: str) -> bool:
+        """Артист запрещён, в том числе как приглашённый, или его музыку делает ИИ. Любимых список ИИ не касается."""
+        rules = self._rules
+        if rules["off"]:
+            return False
+        key = artist_id, artist, title
+        if key not in rules["seen"]:
+            rules["seen"][key] = (
+                artist_id in rules["ids"]
+                or any(f", {artist.lower()}, ".find(name) > 0 for name in rules["names"])  # 0: это главный артист, его узнаём по номеру
+                or (bool(rules["ai"]) and artist_id not in rules["loved"] and ailist.matches(artist, title, rules["ai"], rules["songs"]))
+            )
+        return rules["seen"][key]
+
+    def ban_artist(self, artist: str, name: str, on: bool, at: float | None = None) -> None:
+        with self.db as db:
+            if on:
+                db.execute("INSERT OR REPLACE INTO artist_ban VALUES(?,?,?)", (artist, name, at or time.time()))
+                db.execute("DELETE FROM gone WHERE what='artist' AND key=?", (artist,))
+            elif db.execute("DELETE FROM artist_ban WHERE artist=?", (artist,)).rowcount:
+                self._went(db, "artist", artist, at)
+        self._stale = True
+
+    def banned_artists(self) -> list[dict]:
+        return [{"id": r["artist"], "name": r["name"]} for r in self.db.execute("SELECT * FROM artist_ban ORDER BY at DESC")]
+
+    def name_of(self, artist: str) -> str:
+        """Имя артиста. У песни их бывает несколько через запятую, а запятая бывает и в самом имени: самое короткое и есть он один."""
+        r = self.db.execute("SELECT artist FROM track WHERE artist_id=? ORDER BY length(artist) LIMIT 1", (artist,)).fetchone()
+        return r["artist"] if r else ""
+
+    def save_ai(self, found: dict) -> None:
+        self.save_info("ai", "list", found)
+        self._ai, self._stale = None, True
+
+    @staticmethod
+    def _went(db, what: str, key: str, at: float | None = None) -> None:
+        """Запомнить удаление: при обмене с другим устройством оно не должно вернуться."""
+        db.execute("INSERT INTO gone VALUES(?,?,?) ON CONFLICT DO UPDATE SET at=MAX(at,excluded.at)", (what, key, at or time.time()))
 
     # ---------- песни
     def save_tracks(self, tracks: list[dict]) -> int:
@@ -199,11 +273,11 @@ class Store:
                 found.append({"id": r["id"], **value, "tracks": tracks})
         return found
 
-    def playable(self, ids: list[str]) -> list[dict]:
-        """Песни в том же порядке, без сломанных и запрещённых."""
+    def playable(self, ids: list[str], auto: bool = False) -> list[dict]:
+        """Песни в том же порядке, без сломанных и запрещённых. auto: выбирает приложение, поэтому и без запрещённых артистов."""
         marks = ",".join("?" * len(ids))
         rows = {r["id"]: self.public(r) for r in self.db.execute(
-            f"SELECT * FROM track WHERE id IN ({marks}) AND broken=0 AND id NOT IN (SELECT track FROM mark WHERE kind='ban')", ids)}
+            f"SELECT * FROM track WHERE id IN ({marks}) AND broken=0 AND id NOT IN (SELECT track FROM mark WHERE kind='ban')" + f" AND {ALLOWED}" * auto, ids)}
         return [rows[i] for i in ids if i in rows]
 
     def top_artists(self, count: int) -> list[dict]:
@@ -234,8 +308,8 @@ class Store:
     def favourites(self, count: int) -> list[str]:
         """Случайные песни, которые понравились: от них ищем новое."""
         rows = self.db.execute(
-            f"SELECT id AS track FROM track WHERE {OURS} AND id NOT IN (SELECT track FROM mark WHERE kind='ban') AND id NOT IN {SEASONAL} AND "
-            "(id IN (SELECT track FROM mark WHERE kind='like') OR id IN (SELECT track FROM play WHERE value>0 AND by NOT LIKE '%holiday%'))"
+            f"SELECT id AS track FROM track WHERE {OURS} AND id NOT IN (SELECT track FROM mark WHERE kind='ban') AND id NOT IN {SEASONAL} AND {ALLOWED} AND "
+            "(id IN (SELECT track FROM mark WHERE kind='like') OR id IN (SELECT i.track FROM playlist_item i JOIN playlist p ON p.id=i.playlist WHERE p.taste=1) OR id IN (SELECT track FROM play WHERE value>0 AND by NOT LIKE '%holiday%'))"
         ).fetchall()
         return [r["track"] for r in random.sample(rows, min(count, len(rows)))]
 
@@ -251,7 +325,7 @@ class Store:
         """Песни, которые можно предложить."""
         marks = ",".join("?" * len(genres_off))
         rows = self.db.execute(
-            f"SELECT * FROM track WHERE broken=0 AND {OURS} AND id NOT IN (SELECT track FROM mark WHERE kind='ban') "
+            f"SELECT * FROM track WHERE broken=0 AND {OURS} AND id NOT IN (SELECT track FROM mark WHERE kind='ban') AND {ALLOWED} "
             "AND (duration BETWEEN 60 AND 720 OR id IN (SELECT track FROM mark WHERE kind='like')) "  # вступления с альбомов сами не включаются
             f"AND id NOT IN {SEASONAL} AND id NOT IN {FOREIGN} AND id NOT IN {WORLDLY} AND (genre IS NULL OR genre NOT IN ({marks}))",
             tuple(genres_off),
@@ -268,7 +342,7 @@ class Store:
         """Песни праздника и в скольких подборках каждая встретилась."""
         rows = self.db.execute(
             "SELECT t.*, h.lists FROM holiday h JOIN track t ON t.id=h.track "
-            "WHERE h.name=? AND t.broken=0 AND t.id NOT IN (SELECT track FROM mark WHERE kind='ban')", (name,),
+            f"WHERE h.name=? AND t.broken=0 AND t.id NOT IN (SELECT track FROM mark WHERE kind='ban') AND {ALLOWED}", (name,),
         )
         return [(to_track(r), r["lists"]) for r in rows]
 
@@ -289,7 +363,7 @@ class Store:
         """Найденное за последние дни и подбиралось ли оно под вкус."""
         rows = self.db.execute(
             "SELECT t.*, f.near FROM find f JOIN track t ON t.id=f.track WHERE f.kind=? AND f.at>? AND t.broken=0 "
-            "AND t.id NOT IN (SELECT track FROM mark WHERE kind='ban')", (kind, time.time() - days * DAY),
+            f"AND t.id NOT IN (SELECT track FROM mark WHERE kind='ban') AND {ALLOWED}", (kind, time.time() - days * DAY),
         )
         return [(to_track(r), bool(r["near"])) for r in rows if r["genre"] not in genres_off]
 
@@ -324,14 +398,14 @@ class Store:
     def rate_last_play(self, track: str, value: float) -> None:
         with self.db as db:
             db.execute(
-                "UPDATE play SET value=? WHERE id=(SELECT id FROM play WHERE track=? ORDER BY id DESC LIMIT 1)",
+                "UPDATE play SET value=? WHERE id=(SELECT id FROM play WHERE track=? ORDER BY at DESC, id DESC LIMIT 1)",
                 (value, track),
             )
 
     def history(self, limit: int = 100) -> list[dict]:
         rows = self.db.execute(
             "SELECT t.*, p.by, p.at AS played FROM play p JOIN track t ON t.id=p.track "
-            "WHERE p.hidden=0 AND t.id LIKE 'yt:%' ORDER BY p.id DESC LIMIT ?",
+            "WHERE p.hidden=0 AND t.id LIKE 'yt:%' ORDER BY p.at DESC, p.id DESC LIMIT ?",
             (limit,),
         )
         return [{**self.public(r), "by": json.loads(r["by"]), "at": r["played"]} for r in rows]
@@ -358,6 +432,7 @@ class Store:
         with self.db as db:
             db.execute("DELETE FROM play")
             db.execute("DELETE FROM info WHERE kind IN ('mix','resume','spot')")
+            self._went(db, "history", "")
 
     def for_algorithm(self, love: list[str]) -> History:
         now = time.time()
@@ -366,11 +441,15 @@ class Store:
             for r in self.db.execute(
                 "SELECT t.*, p.by, p.jump, p.at AS played, p.value FROM play p JOIN track t ON t.id=p.track "
                 # праздничные песни не говорят о вкусе
-                f"WHERE p.at>? AND p.by NOT LIKE '%holiday%' AND t.id NOT IN {SEASONAL} ORDER BY p.id DESC LIMIT 400", (now - 180 * DAY,),
+                f"WHERE p.at>? AND p.by NOT LIKE '%holiday%' AND t.id NOT IN {SEASONAL} ORDER BY p.at DESC, p.id DESC LIMIT 400", (now - 180 * DAY,),
             )
         ][::-1]
         marks = self.db.execute("SELECT t.*, m.kind, m.at AS marked FROM mark m JOIN track t ON t.id=m.track "
                                 f"WHERE t.id NOT IN {SEASONAL}").fetchall()
+        rated = {r["id"] for r in marks} | {p.track.id for p in plays if p.value}
+        # перенесённый плейлист рассказывает о вкусе, пока песни из него не оценены здесь
+        brought = self.db.execute("SELECT t.*, MAX(i.at) AS added FROM playlist_item i JOIN playlist p ON p.id=i.playlist JOIN track t ON t.id=i.track "
+                                  f"WHERE p.taste=1 AND t.id NOT IN {SEASONAL} GROUP BY t.id ORDER BY added DESC LIMIT 300").fetchall()
         tries = [p.value * fade(p.at, now) for p in plays if "try" in p.by]
         return History(
             now=now,
@@ -383,7 +462,8 @@ class Store:
                 "SELECT track, COUNT(*) AS n FROM play WHERE at>? GROUP BY track", (now - 30 * DAY,))},
             recent=plays[-40:],
             rated=[(p.track, p.value, p.at) for p in plays if 0 < abs(p.value) < 1]
-            + [(to_track(r), 1.0 if r["kind"] == "like" else -1.0, r["marked"]) for r in marks],
+            + [(to_track(r), 1.0 if r["kind"] == "like" else -1.0, r["marked"]) for r in marks]
+            + [(to_track(r), 0.4, r["added"]) for r in brought if r["id"] not in rated],
             tries=(sum(v for v in tries if v > 0), -sum(v for v in tries if v < 0)),
             love=frozenset(love),
             artists=frozenset(r["who"] for r in self.db.execute(
@@ -393,12 +473,17 @@ class Store:
     # ---------- любимое и запреты
     def set_mark(self, track: str, kind: str, on: bool, at: float | None = None) -> None:
         with self.db as db:
+            # прежняя явная оценка больше не действует ни в одном прослушивании, остаётся только «дослушал»
+            db.execute("UPDATE play SET value=CASE WHEN heard>0 AND heard>=0.8*(SELECT duration FROM track WHERE id=play.track) THEN 0.4 ELSE 0 END "
+                       "WHERE track=? AND abs(value)>=1", (track,))
             if on:
                 other = "ban" if kind == "like" else "like"
                 db.execute("DELETE FROM mark WHERE track=? AND kind=?", (track, other))
                 db.execute("INSERT OR IGNORE INTO mark VALUES(?,?,?)", (track, kind, at or time.time()))
-            else:
-                db.execute("DELETE FROM mark WHERE track=? AND kind=?", (track, kind))
+                db.execute("DELETE FROM gone WHERE what='mark' AND key=?", (track,))
+            elif db.execute("DELETE FROM mark WHERE track=? AND kind=?", (track, kind)).rowcount:
+                self._went(db, "mark", track, at)
+        self._stale = True  # любимых артистов список ИИ не касается
 
     def marked(self, kind: str) -> list[dict]:
         rows = self.db.execute(
@@ -416,13 +501,22 @@ class Store:
             by_id[r["playlist"]]["tracks"].append(self.public(r))
         return lists
 
-    def add_playlist(self, name: str) -> int:
+    def add_playlist(self, name: str, uid: str = "", at: float | None = None, named: float | None = None, taste: int = 0) -> int:
+        at = at or time.time()
         with self.db as db:
-            return db.execute("INSERT INTO playlist(name,at) VALUES(?,?)", (name, time.time())).lastrowid
+            return db.execute("INSERT INTO playlist(name,at,uid,named,taste) VALUES(?,?,?,?,?)", (name, at, uid or uuid4().hex, named or at, taste)).lastrowid
 
-    def rename_playlist(self, playlist: int, name: str) -> None:
+    def rename_playlist(self, playlist: int, name: str, at: float | None = None) -> None:
         with self.db as db:
-            db.execute("UPDATE playlist SET name=? WHERE id=?", (name, playlist))
+            db.execute("UPDATE playlist SET name=?, named=? WHERE id=?", (name, at or time.time(), playlist))
+
+    def same_list(self, playlist: int, uid: str) -> None:
+        """Плейлист оказался тем же, что на другом устройстве: дальше у них один номер."""
+        with self.db as db:
+            old = db.execute("SELECT uid FROM playlist WHERE id=?", (playlist,)).fetchone()["uid"]
+            if old != uid:
+                db.execute("UPDATE playlist SET uid=? WHERE id=?", (uid, playlist))
+                db.execute("UPDATE OR REPLACE gone SET key=? || substr(key,33) WHERE what='item' AND substr(key,1,33)=?", (uid, old + "|"))
 
     def albums(self, playlist: int) -> dict[str, str]:
         """Альбомы песен плейлиста, которые уже известны."""
@@ -438,16 +532,24 @@ class Store:
         r = self.db.execute("SELECT COUNT(*) AS plays, MIN(at) AS first FROM play WHERE track=? AND heard>=30", (track,)).fetchone()
         return {"plays": r["plays"], "first": r["first"]}
 
-    def drop_playlist(self, playlist: int) -> None:
+    def drop_playlist(self, playlist: int, at: float | None = None) -> None:
         with self.db as db:
+            if known := db.execute("SELECT uid FROM playlist WHERE id=?", (playlist,)).fetchone():
+                self._went(db, "list", known["uid"], at)
+                db.execute("DELETE FROM gone WHERE what='item' AND substr(key,1,33)=?", (known["uid"] + "|",))
             db.execute("DELETE FROM playlist WHERE id=?", (playlist,))
+            # номер достанется следующему плейлисту: связь с YouTube и место в списке ему передавать нельзя
+            db.execute("DELETE FROM info WHERE id=? AND kind='resume'", (str(playlist),))
+            db.execute("DELETE FROM google_base WHERE list IN (SELECT remote FROM google_list WHERE playlist=?)", (playlist,))
+            db.execute('UPDATE google_list SET playlist=NULL, "on"=0 WHERE playlist=?', (playlist,))
 
     def set_item(self, playlist: int, track: str, on: bool, at: float | None = None) -> None:
         with self.db as db:
             if on:
                 db.execute("INSERT OR IGNORE INTO playlist_item VALUES(?,?,?)", (playlist, track, at or time.time()))
-            else:
-                db.execute("DELETE FROM playlist_item WHERE playlist=? AND track=?", (playlist, track))
+                db.execute("DELETE FROM gone WHERE what='item' AND key=(SELECT uid FROM playlist WHERE id=?) || '|' || ?", (playlist, track))
+            elif db.execute("DELETE FROM playlist_item WHERE playlist=? AND track=?", (playlist, track)).rowcount:
+                self._went(db, "item", db.execute("SELECT uid FROM playlist WHERE id=?", (playlist,)).fetchone()["uid"] + "|" + track, at)
 
     # ---------- синхронизация с Google
     def google(self, key: str) -> str | None:
@@ -461,6 +563,11 @@ class Store:
     def forget_google(self) -> None:
         with self.db as db:
             db.execute("DELETE FROM google WHERE key NOT IN ('client_id','client_secret')")
+        self.forget_google_lists()
+
+    def forget_google_lists(self) -> None:
+        """Сверять с чистого листа: ничего не удалится ни здесь, ни в YouTube."""
+        with self.db as db:
             db.execute("DELETE FROM google_list")
             db.execute("DELETE FROM google_base")
 
@@ -508,7 +615,9 @@ class Store:
                 "INSERT INTO setting VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                 [(k, json.dumps(v)) for k, v in values.items()],
             )
+        self._stale = True
 
     def reset_settings(self) -> None:
         with self.db as db:
             db.execute("DELETE FROM setting")
+        self._stale = True

@@ -15,6 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 import requests
 
 from .core import FAR, VERSION
+from .engine import Engine
 
 log = logging.getLogger("offloop")
 log.getChild("yt").setLevel(logging.ERROR)  # yt-dlp предупреждает о JavaScript на каждой песне
@@ -79,6 +80,9 @@ UNFIT = re.compile(r"детск|для детей|\bkids?\b|children|toddler|nur
 # песни и официальные клипы: в плейлистах YouTube часто стоит клип, берём из него только звук
 MUSIC = {"MUSIC_VIDEO_TYPE_ATV", "MUSIC_VIDEO_TYPE_OMV"}
 CLIP_WORDS = re.compile(r"\s*[(\[][^)\]]*\b(official|video|audio|lyrics?|visuali[sz]er|hd|4k|клип)\b[^)\]]*[)\]]", re.I)
+# второй способ, если обычный не дал звука. Ему нужен JavaScript: работает на ПК, где есть Node или Deno
+SPARE = {"js_runtimes": {"deno": {}, "node": {}}, "remote_components": ["ejs:github"], "extractor_args": {"youtube": {"player_client": ["tv_samsung"]}}}
+NO_ANSWER = re.compile(r"unable to download|timed? ?out|rate.?limit|\b429\b", re.I)  # нет связи: другой способ не поможет
 # виноват не трек, а связь, лимит запросов или устаревшая yt-dlp
 NOT_THE_SONG = re.compile(r"not a bot|rate.?limit|\b429\b|try again|requested format|unable to download|timed? ?out", re.I)
 
@@ -199,8 +203,9 @@ def parse_lists(answer: dict) -> list[dict]:
 
 
 class YouTube:
-    def __init__(self, api=None) -> None:
+    def __init__(self, api=None, engine: Engine | None = None) -> None:
         self.http = requests.Session()
+        self.engine = engine
         self._api = self._russian = api
         self._lock = threading.Lock()
         self._sections: dict[str, str] = {}
@@ -282,6 +287,12 @@ class YouTube:
     def playlist(self, playlist: str, genre: str | None = None) -> list[dict]:
         found = self._ask(lambda api: api.get_playlist(playlist, limit=100))["tracks"]
         return [p for p in (parse(t, genre) for t in found) if p]
+
+    def whole(self, playlist: str) -> tuple[str, list[dict], int]:
+        """Чужой плейлист целиком: название, песни и сколько в нём всего."""
+        found = self._ask(lambda api: api.get_playlist(playlist, limit=1000))
+        tracks = [p for t in found["tracks"] if (p := parse(t, any_length=True))]
+        return found.get("title") or "", list({t["id"]: t for t in tracks}.values()), len(found["tracks"])
 
     def songs_of(self, genre: str, rng=random) -> list[dict]:
         """Песни из двух случайных плейлистов жанра."""
@@ -433,14 +444,39 @@ class YouTube:
             value = config["loudnessDb"] + config.get("loudnessTargetLkfs", -7)
         return round(value, 1) if isinstance(value, (int, float)) else None
 
-    def _extract(self, video: str) -> dict:
+    def _extract(self, video: str, refused: Offline | None = None) -> dict:
+        """Обычный способ, потом запасной, потом свежая yt-dlp. refused: обычный дал адрес, но звука по нему нет."""
+        problem = refused
+        try:
+            if not refused:
+                return self._pull(video)
+        except Offline as e:
+            if NO_ANSWER.search(str(e)) or not self.engine:
+                raise
+            problem = e
+        log.info("Обычный способ не дал звука: %s", problem)
+        try:
+            return self._pull(video, SPARE)
+        except (Offline, Gone):
+            if not self.engine.renew():
+                raise problem
+        return self._pull(video)
+
+    def _pull(self, video: str, more: dict | None = None) -> dict:
+        if not self.engine:
+            return self._read(video, more or {})
+        with self.engine.using():
+            return self._read(video, more or {})
+
+    @staticmethod
+    def _read(video: str, more: dict) -> dict:
         from yt_dlp import YoutubeDL
         from yt_dlp.utils import YoutubeDLError
 
         options = {
             "quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True, "cachedir": False,
             "socket_timeout": TIMEOUT, "logger": log.getChild("yt"),
-            "format": "bestaudio[ext=m4a][protocol=https]/bestaudio[protocol=https]",
+            "format": "bestaudio[ext=m4a][protocol=https]/bestaudio[protocol=https]", **more,
         }
         try:
             with YoutubeDL(options) as ydl:
@@ -453,7 +489,7 @@ class YouTube:
         return {"url": info["url"], "headers": info.get("http_headers") or {},
                 "mime": "audio/mp4" if info.get("ext") == "m4a" else "audio/webm"}
 
-    def sound(self, track_id: str, again: bool = False) -> dict:
+    def sound(self, track_id: str, again: bool = False, refused: Offline | None = None) -> dict:
         """Адрес звука. again: старый адрес не сработал."""
         video = track_id.removeprefix("yt:")
         with self._lock:
@@ -461,7 +497,7 @@ class YouTube:
         with busy:
             known, until = self._urls.get(video, (None, 0))
             if again or until < time.time():
-                known = self._extract(video)
+                known = self._extract(video, refused) if refused else self._extract(video)
                 with self._lock:
                     if len(self._urls) > 200:
                         self._urls.clear()
@@ -472,8 +508,13 @@ class YouTube:
         """Кусок звука, длина всей песни и тип. end включительно."""
         last = start + CHUNK - 1 if end is None else min(end, start + CHUNK - 1)
         why = ""
-        for n in range(TRIES):
-            sound = self.sound(track_id, again=n >= 2)  # сначала тот же адрес, потом новый
+        for n in range(TRIES + 1):
+            refused = None
+            if n == TRIES:
+                if not self.engine or why != "HTTP 403":
+                    break
+                refused = Offline(why)  # отказ каждый раз: YouTube что-то поменял, ищем другой способ
+            sound = self.sound(track_id, again=n >= 2, refused=refused)  # сначала тот же адрес, потом новый
             try:
                 r = self.http.get(sound["url"], headers={**sound["headers"], "Range": f"bytes={start}-{last}"}, timeout=TIMEOUT)
             except requests.RequestException as e:

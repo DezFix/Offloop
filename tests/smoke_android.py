@@ -193,6 +193,31 @@ def main(apk):
     wait("песня после обновления", lambda: page.js("typeof nxt !== 'undefined' && nxt && nxt.track.title"), 150)
     assert page.js("view.step") != 0, "после обновления пропали данные: снова приветствие"
     shot("4-update")
+
+    # виджет и машина включают музыку без окна
+    assert f"{APP}/.Widget" in adb("shell", "dumpsys", "appwidget") or f"{APP}.Widget" in adb("shell", "dumpsys", "appwidget"), "виджета нет в списке"
+    menu = adb("shell", f"run-as {APP} cat shared_prefs/music.xml")
+    assert "wow:" in menu and "playmix:" in menu, "страница не передала список для машины"
+    page.js("api('PATCH', 'settings', {welcomed: true}).then(() => 0)")
+    adb("shell", "am", "force-stop", APP)
+    adb("logcat", "-c")
+    adb("shell", "am", "start-foreground-service", "-n", f"{APP}/.MusicService", "-a", "toggle")
+    page = wait("страница без окна", Page, 90)
+    wait("команда виджета дошла", lambda: page.js("typeof cur !== 'undefined' && cur && cur.play"), 60)
+    page.js(TONE)
+    page.js("phoneDo('wow:')")
+    first = wait("звук без окна", lambda: page.js(sounds), 60)
+    assert "MainActivity" not in adb("shell", "dumpsys activity activities | grep -i resumed", check=False), "окно открылось само"
+    assert "PLAYING" in media() or "state=3" in media(), "машина не видит, что музыка играет"
+    song = page.js("cur.track.id")
+    adb("shell", "am", "start", "-W", "-n", f"{APP}/.MainActivity")
+    time.sleep(3)
+    assert page.js("cur.track.id") == song and page.js(sounds) > first, "музыка прервалась, когда открыли окно"
+    shot("5-from-widget")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    was = page.js(sounds)
+    time.sleep(5)
+    assert page.js(sounds) > was, "музыка прервалась, когда закрыли окно"
     print("Готово")
 
 

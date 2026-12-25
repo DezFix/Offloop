@@ -2,25 +2,30 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import random
 import re
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import requests
 import segno
 from flask import Flask, Response, jsonify, request, send_from_directory
 
-from . import __version__, finds
+from . import __version__, ailist, backup, finds, links
 from .core import LEARN_FIRST, VERSION, Choice, Track, anchors, choose_next, experiment_share, learn, listener, mix, shelf
 from .db import TRACK_FIELDS, Store
+from .engine import Engine
 from .google import Google, Trouble
 from .holidays import choose as choose_festive, current, started
 from .info import Info
 from .settings import clean, defaults
+from .swap import Swap
 from .tray import clean_menu
 from .update import Updater
 from .window import ACTIONS, Desktop
@@ -41,13 +46,16 @@ def error(code: int, name: str, text: str):
 
 
 def create_app(store: Store, youtube: YouTube | None = None, info: Info | None = None, google: Google | None = None, background: bool = True, today=date.today,
-               updater: Updater | None = None, desktop=None) -> Flask:
+               updater: Updater | None = None, desktop=None, web_http=requests) -> Flask:
     app = Flask(__name__, static_folder=None)
     app.json.ensure_ascii = False
     app.config["MAX_CONTENT_LENGTH"] = 256 * 1024
-    youtube, info = youtube or YouTube(), info or Info()
+    folder = Path(store.path).parent
+    youtube, info = youtube or YouTube(engine=Engine(folder, allowed=lambda: settings()["updates"])), info or Info()
     google = google or Google(store)
-    updater, desktop = updater or Updater(Path(store.path).parent), desktop or Desktop()
+    updater, desktop = updater or Updater(folder), desktop or Desktop()
+    swap = Swap(store, changed=lambda: google.poke())
+    bringing = {"busy": False}  # перенос плейлиста из другого сервиса: что сделано
     web = Path(__file__).parent / "web"
     filling, guard, festive_guard = threading.Lock(), threading.Lock(), threading.Lock()
     exploring: dict[str, threading.Lock] = {}
@@ -111,7 +119,7 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
                     if i not in best or rank < links[best[i]][i]:
                         best[i] = seed
         found, artists = [], {artist}
-        for t in store.playable(sorted(score, key=score.get, reverse=True)[:300]):
+        for t in store.playable(sorted(score, key=score.get, reverse=True)[:300], auto=True):
             if len(found) < count and t["artist"] not in artists and not VERSION.search(t["title"]):
                 artists.add(t["artist"])
                 found.append((t, best[t["id"]]))
@@ -140,6 +148,28 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
             finally:
                 store.close()
                 filling.release()
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def learn_ai() -> None:
+        """Раз в неделю обновить список артистов, чью музыку делает ИИ."""
+        if settings()["noai"] and store.info("ai", "list", ailist.DAYS) is None and store.info("ai", "asked", 1 / 4) is None:
+            store.save_info("ai", "asked", {"at": time.time()})  # не ответили: снова не раньше чем через шесть часов
+            if found := ailist.fetch(web_http):
+                store.save_ai(found)
+
+    def sync_google(force: bool = False) -> None:
+        """Сверка в своём потоке: общий запасной бывает занят поиском песен, и просьба пропала бы."""
+        if not background:
+            return google.sync(force)
+        if google.busy and not force:
+            return
+
+        def run():
+            try:
+                google.sync(force)
+            finally:
+                store.close()
 
         threading.Thread(target=run, daemon=True).start()
 
@@ -373,6 +403,7 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
             genres=list(GENRES),
             liked=store.marked("like"),
             banned=store.marked("ban"),
+            barred=store.banned_artists(),
             history=store.history(),
             playlists=store.playlists(),
             resume=store.resumes(),
@@ -415,10 +446,11 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
                 dig(kind)
             for world in WORLDS if store.heard() else ():
                 stock_up(world, lang)
+            learn_ai()
 
         later(ahead)
         links = store.links([t.id for t, _, _ in history.rated])
-        found = shelf(store.pool(s["off"]), history, links, s["rest"], 12)
+        found = shelf(store.pool(s["off"]), history, links, 0, 12)  # 0: только то, чего ещё не было, даже если сюрпризам можно повторяться
         near = {}  # на что похожа: где она стоит ближе всего
         for seed, ranks in links.items():
             for i, rank in ranks.items():
@@ -534,7 +566,7 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
                 store.save_tracks(found)
                 s = settings()
                 history = store.for_algorithm(s["love"])
-                pool = [store.core_track(t["id"]) for t in store.playable([t["id"] for t in found])]
+                pool = [store.core_track(t["id"]) for t in store.playable([t["id"] for t in found], auto=True)]
                 chosen = mix([t for t in pool if t.genre not in s["off"]], history, store.links([t.id for t, _, _ in history.rated]), s["rest"], MIX)
             except Offline:
                 if not saved or again:
@@ -543,7 +575,7 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
                 if chosen or not saved:
                     saved = {"day": day, "tracks": [t.id for t in chosen], "opened": saved["opened"] if saved else 0}
         store.save_info(theme, "mix", saved | {"opened": saved["opened"] + (not again)})
-        return jsonify(tracks=store.playable(saved["tracks"]))
+        return jsonify(tracks=store.playable(saved["tracks"], auto=True))
 
     # ---------- сведения
     @app.get("/api/tracks/<track_id>/facts")
@@ -631,7 +663,16 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
             random.shuffle(part)
             part.sort(key=lambda t: t["id"] in heard)
         chosen = [part[n]["id"] for n in range(4) for part in found if n < len(part)]
-        return jsonify(tracks=store.playable(list(dict.fromkeys(chosen))))
+        return jsonify(tracks=store.playable(list(dict.fromkeys(chosen)), auto=True))
+
+    @app.route("/api/artists/<artist_id>/ban", methods=["PUT", "DELETE"])
+    def artist_ban(artist_id):
+        """Не включать артиста самому. Найти его и включить вручную можно и дальше."""
+        if not re.fullmatch(r"yt:[\w-]{10,60}", artist_id):
+            return error(404, "no_artist", "Такого артиста нет")
+        known = store.info(artist_id, "artist", 3650) or store.info(artist_id, "artist-en", 3650) or {}
+        store.ban_artist(artist_id, known.get("name") or store.name_of(artist_id), request.method == "PUT")
+        return jsonify(barred=store.banned_artists())
 
     @app.get("/api/albums/<album_id>")
     def album(album_id):
@@ -705,7 +746,8 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
         on = request.method == "PUT"
         store.set_mark(track_id, kind, on)
         google.poke()
-        store.rate_last_play(track_id, (1 if kind == "like" else -1) if on else 0)
+        if on:
+            store.rate_last_play(track_id, 1 if kind == "like" else -1)
         return jsonify(ok=True)
 
     @app.post("/api/history/clear")
@@ -763,6 +805,128 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
         store.set_item(playlist, track_id, request.method == "PUT")
         google.poke()
         return jsonify(ok=True)
+
+    # ---------- плейлист из другого сервиса
+    @app.get("/api/import")
+    def import_state():
+        return jsonify(dict(bringing))
+
+    @app.post("/api/import")
+    def import_start():
+        body = request.get_json()
+        source = links.parse(str(body.get("url") or "")[:2000])
+        if not source:
+            raise Trouble("Не узнаю ссылку. Подойдёт плейлист или альбом из Spotify, Apple Music, Deezer или YouTube Music")
+        with guard:
+            if bringing["busy"]:
+                raise Trouble("Уже переношу другой плейлист. Подожди немного")
+            bringing.clear()
+            bringing.update(busy=True, name="", done=0, total=0, missed=[], playlist=None, cut=False, error="")
+        taste = bool(body.get("taste", True))
+
+        def run():
+            try:
+                bring(source, taste)
+            except links.Unknown as e:
+                log.info("Плейлист не открылся: %s", e)
+                bringing["error"] = "Плейлист не открылся. Проверь, что он доступен всем по ссылке"
+            except (Offline, requests.RequestException) as e:
+                log.info("Плейлист не перенесён: %s", e)
+                bringing["error"] = "Музыка не отвечает. Проверь интернет или попробуй позже"
+            except Exception:
+                log.exception("Сбой переноса")
+                bringing["error"] = "Что-то пошло не так"
+            finally:
+                bringing["busy"] = False
+                store.close()
+
+        if background:
+            threading.Thread(target=run, daemon=True).start()
+        else:
+            run()
+        return jsonify(dict(bringing))
+
+    def bring(source: tuple[str, str, str], taste: bool) -> None:
+        if source[0] == "youtube":
+            name, found, total = youtube.whole(source[2])
+            if not found:
+                raise links.Unknown("пусто")
+            bringing.update(name=name, done=total, total=total, cut=False)
+        else:
+            name, songs = links.fetch(*source, http=web_http)
+            bringing.update(name=name, total=len(songs), cut=source[0] in ("spotify", "apple") and len(songs) == links.FIRST)
+
+            def one(song):
+                title, artist, seconds = song
+                try:
+                    return links.best(title, artist, seconds, youtube.search(f"{artist} {title}"))
+                except Offline as e:
+                    return e
+                finally:
+                    bringing["done"] += 1
+
+            with ThreadPoolExecutor(4) as pool:
+                answers = list(pool.map(one, songs))
+            if all(isinstance(a, Offline) for a in answers):
+                raise answers[0]
+            bringing["missed"] = [f"{artist} - {title}" for (title, artist, _), a in zip(songs, answers) if not isinstance(a, dict)]
+            found = list({a["id"]: a for a in answers if isinstance(a, dict)}.values())
+            if not found:
+                raise links.Unknown("ни одной песни не нашлось")
+        store.save_tracks(found)
+        playlist, now = store.add_playlist(name.strip()[:80] or "Offloop", taste=int(taste)), time.time()
+        for n, t in enumerate(found):
+            store.set_item(playlist, t["id"], True, now + n / 1000)
+        bringing["playlist"] = playlist
+        google.poke()
+
+    # ---------- копия данных и обмен с другим устройством
+    @app.get("/api/backup")
+    def backup_save():
+        return Response(json.dumps(backup.pack(store, settings()), ensure_ascii=False), mimetype="application/json")
+
+    @app.post("/api/backup")
+    def backup_load():
+        request.max_content_length = 64 * 1024 * 1024  # история за годы больше обычного запроса
+        try:
+            data = backup.check(request.get_json())
+        except backup.Foreign as e:
+            log.info("Не копия: %s", e)
+            raise Trouble("Это не копия Offloop или она испорчена") from e
+        fresh_start = not store.heard()
+        count = backup.merge(store, data)
+        if fresh_start:  # новое устройство или переустановка: вернуть и настройки
+            store.save_settings(clean(data["settings"]))
+        google.poke()
+        return jsonify(count | {"settings": settings()})
+
+    @app.get("/api/swap")
+    def swap_state():
+        return jsonify(swap.state())
+
+    @app.post("/api/swap/<what>")
+    def swap_do(what):
+        if what == "open":
+            code = swap.open()
+            if not code:
+                raise Trouble("Этот компьютер не в домашней сети. Подключи его к тому же Wi-Fi, что и телефон")
+            return jsonify(svg=segno.make(code, error="l", micro=False).svg_inline(border=4, omitsize=True))
+        if what == "close":
+            swap.close()
+            return jsonify(swap.state())
+        if what != "join":
+            return error(404, "not_found", "Нет такого действия")
+        try:
+            count = swap.join(str(request.get_json().get("text") or ""))
+        except requests.RequestException as e:
+            log.info("Обмен не получился: %s", e)
+            raise Trouble("ПК не отвечает. Проверь, что телефон и ПК в одном Wi-Fi, а Windows разрешила Offloop доступ к сети") from e
+        except backup.Foreign as e:
+            raise Trouble("Обнови Offloop на обоих устройствах") from e
+        if count is None:
+            raise Trouble("Это другой QR-код")
+        google.poke()
+        return jsonify(count)
 
     # ---------- окно и обновление
     @app.get("/api/window")
@@ -829,12 +993,12 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
             google.connect()
             google.poke()
         elif what == "sync":
-            later(lambda: google.sync(bool(body.get("force")))) if background else google.sync(bool(body.get("force")))
+            sync_google(bool(body.get("force")))
         elif what == "share":
             return jsonify(svg=segno.make(google.share(), error="l", micro=False).svg_inline(border=4, omitsize=True))
         elif what == "join":
             google.join(str(body.get("text") or ""))
-            later(google.sync) if background else google.sync()
+            sync_google()
         elif what == "off":
             google.disconnect()
         elif what == "list" and store.google_list(str(body.get("id"))):

@@ -6,4 +6,6 @@
     <string name="play">Играть</string>
     <string name="next">Следующая</string>
     <string name="failed">Offloop не запустился.</string>
+    <string name="surprise">Удиви меня</string>
+    <string name="widget">Что играет и кнопки управления</string>
 </resources>
