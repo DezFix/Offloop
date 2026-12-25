@@ -12,5 +12,7 @@ Version 0.3. The old "difference algorithm" is gone: it jumped between styles.
 6. **No repeats.** Played songs do not come back (the period can be changed), an artist rests for 8 songs.
 7. **Holidays.** Songs come from YouTube Music playlists found with the queries in `youtube.py`. Those that are in several playlists play more often. A repeat happens only when all have played. Listening does not affect taste, and New Year and Halloween songs do not get into the usual selection.
 8. **Discoveries.** "Little-known": artists similar to your favorites with up to 500 thousand listeners a month, 3 songs each. If there are only stars nearby, we go one step further. "New": this year's singles from favorite and similar artists, plus the general page of new releases if there are not enough. Songs play in a row without repeats, and reactions count towards taste. General new releases get into the usual selection only if you liked them.
+9. **Who not to play.** A blocked artist does not get into the selection, mixes or holidays, even as a guest. AI music is recognized by open lists: a rare name is enough, for a short one the song has to match too, and artists you have liked songs of are not affected. Search, your own playlists and songs you start yourself are not limited.
+10. **An imported playlist** marked "Use it to learn my taste" works as weak likes (+0.4) until its songs get a reaction.
 
-Code: `offloop/core.py`, holidays: `offloop/holidays.py`, discoveries: `offloop/finds.py`.
+Code: `offloop/core.py`, blocks: `Store.barred` in `offloop/db.py` and `offloop/ailist.py`, holidays: `offloop/holidays.py`, discoveries: `offloop/finds.py`.

@@ -13,11 +13,12 @@ flowchart LR
   end
   F -->|search, similar, audio| Y[YouTube Music]
   F -->|album, year, lyrics| I[Deezer, LRCLIB]
+  F <-->|exchange by QR code, on request| D2[Offloop on another device]
   F <-->|playlists and liked songs, optional| G[YouTube Data API]
   W -->|covers| Y
 ```
 
-Offloop on the PC and on the phone are two separate apps. They are not connected directly. Each has its own history and settings, and playlists and liked songs can be synced through a Google account. Settings can be moved as a file.
+Offloop on the PC and on the phone are two separate apps. Each has its own database. Data can be shared with a QR code exchange or a file, and playlists and liked songs also through a Google account.
 
 The code is shared. Inside each app Flask works only for its own window and listens on `127.0.0.1`. Audio goes through the local server: it gets the address from YouTube and passes the song in parts to an `<audio>` element. Two such elements give a crossfade, Web Audio handles the equalizer and equal loudness.
 
@@ -44,8 +45,12 @@ All required dependencies are written in pure Python. This is a condition for th
 
 A separate Android app: Chaquopy runs the same Python inside the APK, and WebView shows the screen. No computer is needed. There is little Android code of our own:
 
-- `MainActivity`: starts Python, shows the page, opens and saves files;
-- `MusicService`: keeps music in the background, shows it in the notification shade and on the lock screen, listens to headset buttons.
+- `Player`: starts Python and holds the page. There is one page and it lives apart from the window, so music can start without it;
+- `MainActivity`: window, files, camera, updates;
+- `MusicService`: keeps music in the background, shows it in the notification shade and on the lock screen, listens to headset buttons, gives the list to Android Auto;
+- `Widget`: widget with the song and buttons.
+
+The page sends the list for the car (`tellMenu`), the phone keeps it and shows it even when Offloop is closed. The service is open to other apps, otherwise the car would not see it, so from outside it accepts only three buttons and items from this list.
 
 The page talks to the phone through `OffloopPhone` (`tellPhone` in `app.js`). There is no such object on the PC, and the page works as usual.
 
@@ -56,6 +61,12 @@ iPhone is not planned for now: building needs a Mac, installing needs an Apple d
 ## Google
 
 Sign-in by code (OAuth for limited-input devices): it is the same on the PC and phone and needs no return address. Syncing is three-way: the `google_base` table remembers what was the same last time, so it is clear where a song was added and where it was removed. More: [Google sync](GOOGLE.md).
+
+## Copy and exchange
+
+`backup.py` makes a copy (without Google keys) and merges it with the database. Plays are matched by song and time, the latest mark wins, playlists are matched by `uid`, Google link or name. The `gone` table remembers removals. A file only adds, an exchange also counts removals. Clearing the history affects only its own device.
+
+`swap.py`: on request the PC opens a separate port on the home network for five minutes and one exchange. The key is only in the QR code and is never sent over the network, both copies are signed with it (HMAC-SHA256). The copies themselves are not encrypted, so do not exchange on someone else's network.
 
 ## Translation
 
@@ -72,6 +83,11 @@ offloop/
   finds.py          Discoveries: little-known and new (no network or database)
   youtube.py        search, similar songs and audio from YouTube Music
   info.py           album and year from Deezer, lyrics from LRCLIB
+  links.py          playlists of other services by link
+  ailist.py         lists of AI artists
+  engine.py         newer yt-dlp if audio stops opening
+  backup.py         data copy and merge
+  swap.py           exchange between PC and phone
   google.py         sync of playlists and liked songs
   update.py         updates from GitHub Releases
   window.py         Windows window: own title bar and zoom
@@ -92,7 +108,7 @@ GitHub Actions (`.github/workflows/build.yml`) builds everything after each chan
 | Part | What it does |
 |---|---|
 | Windows | Tests, PyInstaller, Inno Setup, then installs and starts the finished program |
-| Android | APK with Gradle and Chaquopy, then an emulator check: audio, screen off, headset |
+| Android | APK with Gradle and Chaquopy, then an emulator check: audio, screen off, headset, start without a window |
 | Release draft | Only for `v…` tags: puts both files in a release draft |
 
 The APK is signed with a debug key for now. It is kept in the build cache: if the cache is lost, the new version will have to be installed from scratch, with loss of data. A permanent signature is needed before a public release.
@@ -107,6 +123,8 @@ The APK is signed with a debug key for now. It is kept in the build cache: if th
 | `play` | What played, why it was chosen, how much was heard, the reaction |
 | `mark` | Liked and "Never play again" |
 | `playlist`, `playlist_item` | Playlists |
+| `artist_ban` | Blocked artists |
+| `gone` | What was removed and when, for the exchange |
 | `setting` | Settings: key and value |
 | `google`, `google_list`, `google_base` | Sign-in, chosen playlists, state of the last sync |
 
@@ -131,6 +149,10 @@ The `offloop.db` file is in `%LOCALAPPDATA%\Offloop`. The `OFFLOOP_DATA` variabl
 | `POST /api/tracks/<id>/check` | The song did not play: is it the song or the connection |
 | `POST /api/plays`, `POST /api/plays/<id>/end` | Song started, song ended |
 | `PUT`, `DELETE /api/marks/<like or ban>/<id>` | Liked, "Never play again" |
+| `PUT`, `DELETE /api/artists/<id>/ban` | Block an artist |
+| `GET`, `POST /api/import` | Playlist import by link and its progress |
+| `GET`, `POST /api/backup` | Data copy |
+| `GET /api/swap`, `POST /api/swap/<open, join, close>` | Exchange with another device |
 | `POST`, `PATCH`, `DELETE /api/playlists…` | Playlists and songs in them |
 | `GET /api/playlists/<id>/about`, `/similar` | Albums of the songs and what fits the playlist |
 | `GET /api/tracks/<id>/card`, `/similar` | Number of plays, similar songs |
@@ -138,4 +160,4 @@ The `offloop.db` file is in `%LOCALAPPDATA%\Offloop`. The `OFFLOOP_DATA` variabl
 | `PATCH /api/settings`, `POST /api/settings/reset` | Change or restore settings |
 | `POST /api/history/clear` | Forget the history |
 
-The server answers only Offloop itself: it checks the address, the origin of the request and the `X-Offloop` header. So a site open in a browser cannot control the player.
+The server answers only Offloop itself: it checks the address, the origin of the request and the `X-Offloop` header. So a site open in a browser cannot control the player. The exchange uses a separate port (`swap.py`) with nothing else on it.

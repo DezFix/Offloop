@@ -29,6 +29,10 @@ Streaming services tend to play the same songs in circles. Offloop starts with s
 - **Song card.** Album, year, genre, similar artists and synced lyrics.
 - **Sound.** 10-band equalizer, the same loudness for every song, crossfade and a sleep timer.
 - **Google sync, if you want it.** The same playlists and liked songs on your PC, phone and in YouTube Music.
+- **Playlist import.** Paste a link from Spotify, Apple Music, Deezer or YouTube Music, and Offloop finds the same songs.
+- **Shared history on PC and phone.** Exchange data with a QR code over your home Wi-Fi or with a file, no cloud.
+- **Only what you want.** Block an artist entirely. AI-made music is skipped using the open lists of [loved.music](https://loved.music) and [Soul Over AI](https://souloverai.com) (CC BY 4.0).
+- **Widget and Android Auto.** Start the music even when the app is closed. For the car, allow unknown sources in Android Auto developer settings.
 - **Updates itself.** On Windows when you close it, on Android with one button.
 
 ## Install
@@ -57,7 +61,7 @@ Offloop is not affiliated with Google, YouTube, Deezer or LRCLIB. If you like an
 
 ## Privacy
 
-Settings and history stay on your device. There is no telemetry. YouTube, Deezer and LRCLIB see song requests and your IP address, but not your name. If you sign in to Google, only your playlists and liked songs are sent there.
+Settings and history stay on your device. There is no telemetry. YouTube, Deezer and LRCLIB see song requests and your IP address, but not your name. GitHub and PyPI provide updates and the list of AI artists, and the service in your link sees which playlist you import. If you sign in to Google, only your playlists and liked songs are sent there.
 
 ## Documentation
 

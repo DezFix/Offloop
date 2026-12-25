@@ -9,6 +9,9 @@ Checked on December 22, 2026. This is an engineer's reading of the rules, not le
 | YouTube Music | Audio, search, similar songs, artists, covers | not needed |
 | [Deezer](https://developers.deezer.com/api) | Album, year, genre | not needed |
 | [LRCLIB](https://lrclib.net/docs) | Lyrics | not needed |
+| Spotify, Apple Music, Deezer | Song names from a playlist you gave a link to | not needed |
+| [loved.music](https://loved.music), [Soul Over AI](https://souloverai.com) | Lists of AI artists, CC BY 4.0 | not needed |
+| [PyPI](https://pypi.org/project/yt-dlp/) | A newer yt-dlp if audio stops opening | not needed |
 | YouTube Data API | Your playlists and liked songs, [optional](GOOGLE.md) | your own key and sign-in |
 
 ## YouTube Music
@@ -17,9 +20,15 @@ Checked on December 22, 2026. This is an engineer's reading of the rules, not le
 - **This goes against the [YouTube Terms](https://www.youtube.com/t/terms).** A temporary block by IP address and complaints about the repository are possible. The account is not used for audio.
 - Songs are not saved to disk.
 - About one audio request in ten gets a 403 at random, a retry helps.
-- yt-dlp warns that working without JavaScript (Deno) is deprecated. For now audio works without it.
+- Without JavaScript only one yt-dlp client (`visionos`) gives audio now. If it fails, we try `tv_samsung` (it needs Node or Deno, so only on the PC), then look for a newer yt-dlp on PyPI: at most once in six hours, with a SHA-256 check and only if updates are on.
 - The radio of one song always returns the same list, so we go on searching from the songs we found.
 - YouTube may refuse audio to GitHub servers, so the emulator test plays a generated tone instead.
+
+## Playlist import
+
+- Spotify and Apple Music pages open without signing in and show the first 100 songs. Their format is not documented and may change.
+- We build the request address ourselves from the playlist number, other addresses are not opened.
+- Each song is searched in YouTube Music and compared by title, artist and length. Songs that were not found are listed.
 
 ## Deezer and LRCLIB
 

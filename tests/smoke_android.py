@@ -59,7 +59,9 @@ class Page:
     """Страница внутри приложения через отладку WebView."""
 
     def __init__(self):
-        pid = adb("shell", "pidof", APP).strip()
+        pid = adb("shell", "pidof", APP, check=False).strip()
+        if not pid:
+            raise OSError("приложение ещё не запустилось")
         adb("forward", "tcp:9222", f"localabstract:webview_devtools_remote_{pid}")
         pages = json.load(urllib.request.urlopen("http://127.0.0.1:9222/json", timeout=5))
         url = next(p["webSocketDebuggerUrl"] for p in pages if p["url"].startswith("http://127.0.0.1"))
