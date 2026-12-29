@@ -137,6 +137,7 @@ The `offloop.db` file is in `%LOCALAPPDATA%\Offloop`. The `OFFLOOP_DATA` variabl
 | `GET /api/state` | Settings, liked songs, history, playlists |
 | `POST /api/next` | Next song and a spare one. `surprise: true`: an experiment |
 | `GET /api/fresh` | New songs for the home page |
+| `GET /api/week` | Weekly picks: 30 songs, the same from Monday to Sunday, and which were heard |
 | `GET /api/taste` | What the app has learned |
 | `GET /api/tracks/<id>/facts`, `/lyrics` | Facts and lyrics |
 | `GET /api/artists/<id>` | Artist page |

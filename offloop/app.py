@@ -9,7 +9,7 @@ import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -36,6 +36,7 @@ LOCAL = {"127.0.0.1", "localhost"}
 HIDDEN = ("ukrainian",)  # местные разделы, которых не должно быть среди жанров
 FRESH = {"rare": 365, "new": 45}  # сколько дней находка считается открытием
 MIX = 30  # песен в миксе на тему
+WEEK = 30  # песен в подборке недели
 FEW = 6  # открытий осталось мало: пора искать ещё
 ENOUGH = 40  # столько песен хватает для хорошего выбора
 REASONS = ("near", "try", "holiday", *WORLDS, *finds.KINDS)  # почему выбрана песня. С "holiday" песня не влияет на вкус
@@ -57,7 +58,7 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
     swap = Swap(store, changed=lambda: google.poke())
     bringing = {"busy": False}  # перенос плейлиста из другого сервиса: что сделано
     web = Path(__file__).parent / "web"
-    filling, guard, festive_guard = threading.Lock(), threading.Lock(), threading.Lock()
+    filling, guard, festive_guard, weekly = threading.Lock(), threading.Lock(), threading.Lock(), threading.Lock()
     exploring: dict[str, threading.Lock] = {}
     digging = {kind: threading.Lock() for kind in finds.KINDS}
 
@@ -458,6 +459,36 @@ def create_app(store: Store, youtube: YouTube | None = None, info: Info | None =
                     near[i] = rank, seed
         names = {t.id: t.title for t, _, _ in history.rated}
         return jsonify(tracks=[store.track(t.id) | {"to": names.get(near[t.id][1]) if t.id in near else None} for t in found])
+
+    @app.get("/api/week")
+    def week():
+        """Подборка недели: новые песни под вкус, с понедельника до понедельника одни и те же."""
+        monday = today() - timedelta(days=today().weekday())
+        with weekly:  # две вкладки не должны собрать две разные подборки
+            saved = store.info("app", "week", 3650)
+            if not saved or saved["day"] != monday.isoformat():
+                s = settings()
+                history = store.for_algorithm(s["love"])
+                old = saved["old"] + saved["tracks"] if saved else []  # прошлые недели не повторяются, даже если их не слушали
+                chosen = []
+                if len(history.rated) >= LEARN_FIRST:  # раньше вкус ещё не известен, а список на всю неделю
+                    def choose():
+                        return shelf([t for t in store.pool(s["off"]) if t.id not in old], history, store.links([t.id for t, _, _ in history.rated]), 0, WEEK)
+
+                    explore_all(store.favourites(8))  # список на всю неделю: сначала находим похожее на любимое. Нет сети: берём из запаса
+                    chosen, genres = choose(), [g for g in GENRES if g not in s["off"]]
+                    if len(chosen) < WEEK and genres:
+                        try:
+                            fetch([g for g in genres if g in s["love"]] or genres)
+                            chosen = choose()
+                        except Offline:
+                            chosen = []  # соберём, когда появится связь
+                if not chosen:
+                    return jsonify(day=monday.isoformat(), tracks=[], heard=[])
+                saved = {"day": monday.isoformat(), "tracks": [t.id for t in chosen], "old": old[-WEEK * 8 :]}
+                store.save_info("app", "week", saved)
+        tracks = store.playable(saved["tracks"], auto=True)
+        return jsonify(day=saved["day"], tracks=tracks, heard=sorted({t["id"] for t in tracks} & store.heard()))
 
     @app.get("/api/taste")
     def taste():

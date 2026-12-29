@@ -32,7 +32,7 @@ def test_own_order_of_blocks_survives_the_update():
     mine = [["pls", True], ["wow", False], ["fresh", False], ["recent", True]]
     home = clean({"home": mine})["home"]
     assert [x for x in home if x in mine] == mine and sorted(x[0] for x in home) == sorted(BLOCKS)
-    assert [x[0] for x in home[2:5]] == ["cont", "mixes", "who"]
+    assert [x[0] for x in home[1:6]] == ["week", "wow", "cont", "mixes", "who"]
     assert clean({"home": home})["home"] == home
     for bad in ("x", [], [["evil", True]], [["wow", True]] * 2, None, [1]):
         assert "home" not in clean({"home": bad})

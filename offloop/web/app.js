@@ -332,7 +332,7 @@ function remember(c, t) {
   api("PUT", "resume", {...entry, tracks: entry.tracks.map(x => x.id)}).catch(() => {});
 }
 function unfinished() {
-  return (S.resume || []).filter(r => r.id !== bare(ctx?.p)).map(r => {
+  return (S.resume || []).filter(r => r.id !== bare(ctx?.p) && r.id !== week?.id).map(r => {
     const own = /^\d+$/.test(r.id) && list(r.id), tracks = own ? own.tracks : r.tracks;
     return {...r, own: !!own, name: own ? own.name : r.name, tracks, n: Math.max(0, tracks.findIndex(t => t.id === r.at))};
   }).filter(r => r.tracks.length > 1).slice(0, 2);
@@ -641,29 +641,48 @@ const barB = id => isBarred(id) ? b("unbar", id, "chip tall ico", ic("no") + L("
 
 // ---------- страницы
 const uniq = l => [...new Map([...l].reverse().map(t => [t.id, t])).values()].reverse();
-function festCard() {
-  const k = cfg.holidays && S.holiday, f = FEST[k]; if (!f) return "";
-  const bits = Array.from({length: 16}, (_, i) => `<i style="--x:${(i * 37 + 5) % 100}%;--t:${7 + i * 5 % 6}s;--d:-${i * 7 % 13}s;--z:${(0.5 + i * 3 % 5 / 6).toFixed(2)}">${f[1]}</i>`).join("");
-  return `<div class="wow fest ${k}"><div class="fall" aria-hidden="true">${bits}</div>${pict(k, f[0])}<div><h2>${f[2]}</h2><p>${f[3]}</p>${fest === k ? b("nofest", "", "btn", L("Вернуть обычные песни")) : b("fest", k, "btn", ic("play", "f") + L("Включить праздник"))}</div></div>`;
-}
-function findCard() {
-  const on = fest === "any" && FIND.any;
-  return `<div class="wow fest finds">${pict("any", "way")}<div><h2>${L("Открытия")}</h2><p>${!on ? L("Малоизвестные артисты и новинки, которых ты ещё не слышал") : picking && !nxt ? L("Ищу для тебя, это займёт несколько секунд…") : on[2]}</p>${on ? b("nofest", "", "btn", L("Вернуть обычные песни")) : b("fest", "any", "btn", ic("play", "f") + L("Включить открытия"))}</div></div>`;
-}
 const WORLDS = ["game", "screen"]; // музыка из игр и из кино, доступна весь год
-const worldCard = k => `<div class="wow fest world ${k}">${pict(k, FIND[k][0])}<div><h2>${FIND[k][1]}</h2><p>${fest === k && picking && !nxt ? L("Ищу для тебя, это займёт несколько секунд…") : FIND[k][2]}</p>${fest === k ? b("nofest", "", "btn", L("Обычные песни")) : b("fest", k, "btn", ic("play", "f") + L("Включить"), `${L("Включить")}: ${FIND[k][1]}`)}</div></div>`;
+// «Удиви меня» главный, за ним праздник, если он сейчас идёт, потом постоянные ответвления
+const round = (k, icon, name, about) => { const on = fest === k; return `<button class="round" data-a="${on ? "nofest" : "fest"}" data-v="${k}" aria-pressed="${on}" title="${esc(on ? L("Вернуть обычные песни") : about)}"><span class="${on && picking && !nxt ? "seek" : ""}">${ART["c-" + k] ? art("c-" + k, "") : ic(icon)}</span>${on && picking && !nxt ? L("Ищу…") : name}</button>`; };
+function rounds(main) {
+  const day = cfg.holidays && S.holiday, f = FEST[day];
+  return `<div class="rounds">${main ? `<button class="round first" data-a="wow" data-v="" title="${L("Песня, которой ты не ждёшь, и никаких повторов по кругу")}"><span>${ic("play", "f")}</span>${L("Удиви меня")}</button>` : ""}${f ? round(day, f[0], f[1], f[2]) : ""}${round("any", "way", L("Открытия"), L("Малоизвестные артисты и новинки, которых ты ещё не слышал"))}${WORLDS.map(k => round(k, FIND[k][0], FIND[k][3], FIND[k][1])).join("")}</div>`;
+}
+// ---------- подборка недели
+let week; // {id, day, heard}, сами песни лежат в made под тем же id. null: вкус ещё не известен, вместо подборки большая карточка «Удиви меня»
+const monday = () => { const d = new Date(); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const loadWeek = () => api("GET", "week").then(r => {
+  if (!r.tracks.length) { week = null; return render(); }
+  const id = "week-" + r.day; week = {id, day: r.day, heard: r.heard};
+  if (!made[id]) record(id, L("Подборка недели"), know(r.tracks), {kind: "week"}); // уже играющий список не меняется под ногами
+  render();
+}).catch(() => { week ??= null; render(); });
+const weekHeard = () => made[week.id].tracks.filter(t => week.heard.includes(t.id) || has(S.history, t.id));
+function weekFrom() { // откуда продолжить: где остановились, иначе первая непрослушанная
+  const l = made[week.id].tracks, at = l.findIndex(t => t.id === S.resume?.find(r => r.id === week.id)?.at);
+  if (at >= 0) return at;
+  const done = weekHeard(); return Math.max(0, l.findIndex(t => !done.includes(t)));
+}
+const weekPlay = () => { const n = weekHeard().length, on = ctx?.p === week.id && playing; return b("week", "", "btn", ic(on ? "pause" : "play", "f") + (on ? L("Пауза") : n && n < made[week.id].tracks.length ? L("Продолжить") : L("Слушать"))); };
+const weekSaid = () => { const n = weekHeard().length, all = made[week.id].tracks.length; return n ? `${L("Прослушано")} ${n} ${L("из")} ${all}. ${L("В понедельник будет новая")}` : `${L("Новые песни под твой вкус:")} ${all}. ${L("В понедельник будет новая")}`; };
+function wall() {
+  if (!week) return "";
+  const l = [...new Map(made[week.id].tracks.filter(t => t.art).map(t => [t.art, t])).values()].slice(0, 12);
+  return `<section class="wall"><div class="cov" aria-hidden="true">${l.map(img).join("")}</div><div class="over"><h2>${L("Подборка недели")}</h2><p>${weekSaid()}</p><div class="foot">${weekPlay()}${b("weekly", "", "chip tall", L("Список"))}${b("keep", week.id, "chip tall save", L("В плейлисты"))}</div></div></section>`;
+}
 const kofi = (cls, text) => `<a class="${cls}" href="${KOFI}" target="_blank" rel="noreferrer" data-a="thanked">${ic("cup")}${text}</a>`;
 // Просьба о поддержке: один раз, когда приложением пользуются хотя бы две недели
 const support = () => S.days < 14 || cfg.thanked ? "" : `<div class="ask"><div><b>${L("Offloop с тобой уже больше двух недель")}</b><p class="m s">${L("Он бесплатный и без рекламы. Если нравится, поддержи проект чашкой кофе.")}</p></div><div class="chips">${kofi("btn", L("Поддержать"))}${b("thanked", "", "chip tall", L("Не сейчас"))}</div></div>`;
 const mixShelf = (l, six) => `<div class="shelf ${six ? "six" : ""}">${l.map(k => b("mix", k, "cv", `<span class="swirl">${swirl(k)}</span><span><b class="el">${TOPIC[k][0]}</b><span class="el m s">${TOPIC[k][1]}</span></span>`)).join("")}</div>`;
 const whoShelf = l => `<div class="faces">${l.map(a => face({id: a.id, title: a.name, art: a.art}, "artist", "face")).join("")}</div>`;
-const LIST = r => r.own ? L("Плейлист") : {album: L("Альбом"), artist: L("Артист"), mix: L("Микс")}[r.kind] || L("Подборка");
+const LIST = r => r.own ? L("Плейлист") : {album: L("Альбом"), artist: L("Артист"), mix: L("Микс"), week: L("Подборка")}[r.kind] || L("Подборка");
 const PAGE = {
   home() {
     const h = new Date().getHours(), hi = h < 5 ? L("Доброй ночи") : h < 12 ? L("Доброе утро") : h < 18 ? L("Добрый день") : L("Добрый вечер");
-    const recent = uniq(S.history).filter(t => !has(S.banned, t.id)).slice(0, 6), news = fresh.filter(t => !has(S.history, t.id) && !has(S.banned, t.id)).slice(0, 8), first = !S.history.length;
+    const recent = uniq(S.history).filter(t => !has(S.banned, t.id)).slice(0, 6), news = fresh.filter(t => !has(S.history, t.id) && !has(S.banned, t.id) && !(week && has(made[week.id].tracks, t.id))).slice(0, 8), first = !S.history.length, early = week === null;
     const part = {
-      wow: () => `<div class="wow"><div class="q plate">${LOGO}</div><div><h2>${L("Удиви меня")}</h2><p class="m">${L("Песня, которой ты не ждёшь, и никаких повторов по кругу")}</p>${b("wow", "", "btn", ic("play", "f") + L("Включить"))}</div></div><div class="duo">${festCard()}${findCard()}</div><div class="worlds">${WORLDS.map(worldCard).join("")}</div>` + (first ? `<h2>${L("Что тебе обычно нравится?")}</h2><p class="m">${L("Можно выбрать несколько жанров или сразу нажать «Включить».")}</p><div class="chips" style="margin-top:12px">${S.genres.map(g => tabB("love", g, cfg.love.includes(g), GENRE[g])).join("")}</div>` : ""),
+      week: wall,
+      wow: () => (early ? `<div class="wow"><div class="q plate">${LOGO}</div><div><h2>${L("Удиви меня")}</h2><p class="m">${L("Песня, которой ты не ждёшь, и никаких повторов по кругу")}</p>${b("wow", "", "btn", ic("play", "f") + L("Включить"))}</div></div>` : "") + rounds(!early) + (first ? `<h2>${L("Что тебе обычно нравится?")}</h2><p class="m">${L("Можно выбрать несколько жанров или сразу нажать «Включить».")}</p><div class="chips" style="margin-top:12px">${S.genres.map(g => tabB("love", g, cfg.love.includes(g), GENRE[g])).join("")}</div>` : ""),
       cont: () => { const l = unfinished(); return l.length ? `<h2>${L("Продолжить")}</h2><div class="two2">${l.map(r => b("resume", r.id, "bigc", `<span class="np">${mosaic(r.tracks)}<span><b class="el">${esc(r.name)}</b><span class="el m s">${LIST(r)}. ${L("Песня")} ${r.n + 1} ${L("из")} ${r.tracks.length}</span></span></span><span class="go">${ic("play", "f")}</span>`, `${L("Продолжить:")} ${r.name}`)).join("")}</div>` : ""; },
       mixes: () => first ? "" : `<h2>${L("Миксы на сегодня")}</h2>${mixShelf(shelfs.mixes.slice(0, 6), true)}`,
       who: () => shelfs.artists.length ? `<h2>${L("Часто слушаешь")}</h2><div class="line1">${whoShelf(shelfs.artists)}</div>` : "",
@@ -684,6 +703,11 @@ const PAGE = {
       + (all && !shelfs.artists.length ? "" : part("who", L("Часто слушаешь"), "", shelfs.artists.length ? whoShelf(shelfs.artists) : `<p class="empty">${L("Здесь появятся артисты, которых ты слушаешь чаще всего.")}</p>`))
       + (t === "like" ? (S.liked.length ? `<ul>${S.liked.map(x => row1(x)).join("")}</ul>` : `<p class="empty">${L("Нажми на сердце у песни, и она появится здесь.")}</p>`) : "")
       + (t === "hist" ? (S.history.length ? `<ul>${S.history.slice(0, 100).map(x => row1(x, "play", x.id, [x.artist, ...(x.by.length > 1 ? x.by.filter(k => k !== "holiday") : x.by).map(k => WHY[k]).filter(Boolean)].join(", "))).join("")}</ul>` : `<p class="empty">${L("Здесь появится всё, что уже играло.")}</p>`) : "");
+  },
+  week() {
+    if (!week) return b("unweek", "", "backb", ic("down", "left") + L("Назад")) + load3;
+    const x = made[week.id];
+    return b("unweek", "", "backb", ic("down", "left") + L("Назад")) + `<div class="hero">${mosaic(x.tracks)}<div><h1>${L("Подборка недели")}</h1><p class="m" style="margin:4px 0 12px">${weekSaid()}</p><div class="chips">${weekPlay()}${b("keep", week.id, "chip tall", L("Сохранить как плейлист"))}</div></div></div><ul>${x.tracks.map((t, n) => row1(t, "plplay", `${week.id}:${n}`)).join("")}</ul>`;
   },
   mix() {
     const k = view.p, x = made["mix-" + k], state = mixing[k], ready = x?.tracks.length;
@@ -771,8 +795,6 @@ function found1() {
 const art = (k, c) => `<img class="${c}" src="${ART[k]}" alt="" draggable="false">`;
 const swirl = k => art({"f-any": "m-any", "f-game": "c-game", "f-screen": "c-screen"}[k] || "m-" + k, "sw1");
 const ring = g => art("g-" + (ART["g-" + baseOf(g)] ? baseOf(g) : "pop"), "ring");
-// картинка карточки «Удиви меня», а для праздников без своей картинки значок
-const pict = (k, icon) => ART["c-" + k] ? `<div class="q art">${art("c-" + k, "")}</div>` : `<div class="q">${ic(icon)}</div>`;
 function styleName(g) {
   if (STYLE[g]) return STYLE[g][0];
   const name = g.replace("local:", ""), words = name.toLowerCase().split(" "), kind = GENRE[words.pop().replace("-", "")], land = LAND[words.join(" ")];
@@ -1002,7 +1024,7 @@ function words() {
   LAND = {russian: L("Российский"), polish: L("Польский"), german: L("Немецкий"), french: L("Французский"), italian: L("Итальянский"), spanish: L("Испанский"), turkish: L("Турецкий")};
   WHY = {near: L("похожая"), try: L("эксперимент"), holiday: L("праздничная"), rare: L("малоизвестная"), new: L("новинка"), game: L("из игр"), screen: L("из кино")};
   FIND = {any: ["way", L("Открытия"), L("Играют малоизвестные артисты и новинки вперемешку")], rare: ["gem", L("Малоизвестное")], new: ["star", L("Новинка")],
-    game: ["pad", L("Музыка из игр"), L("Саундтреки и темы, от старых приставок до новинок")], screen: ["film", L("Музыка из кино"), L("Песни и темы из фильмов и сериалов")]}; // any включает кнопка, rare и new подписывают песни
+    game: ["pad", L("Музыка из игр"), L("Саундтреки и темы, от старых приставок до новинок"), L("Из игр")], screen: ["film", L("Музыка из кино"), L("Песни и темы из фильмов и сериалов"), L("Из кино")]}; // any включает кнопка, rare и new подписывают песни
   KIND = { // виды слушателя считает core.listener
     new: ["find", L("загадка"), L("Послушай ещё немного, и здесь появится твой портрет.")],
     explorer: ["dice", L("исследователь"), L("Чужие жанры тебя не пугают: эксперименты часто удаются.")],
@@ -1010,22 +1032,22 @@ function words() {
     loyal: ["heart", L("однолюб"), L("Есть жанр, к которому ты всегда возвращаешься.")],
     wide: ["lib", L("всеядный меломан"), L("Тебе нравится самая разная музыка.")],
     easy: ["play", L("лёгкий на подъём слушатель"), L("Тебе легко угодить, а любимый жанр ещё не определился.")]};
-  FEST = { // значок, что падает на карточке, название, пояснение
-    newyear: ["tree", "❄", L("Новогоднее «Удиви меня»"), L("Зимние и праздничные песни подряд")],
-    love: ["love", "♥", L("«Удиви меня» для влюблённых"), L("Песни о любви ко Дню святого Валентина")],
-    spooky: ["pumpkin", "✦", L("Жуткое «Удиви меня»"), L("Песни для Хэллоуина, от страшных до смешных")]};
+  FEST = { // значок, название, пояснение
+    newyear: ["tree", L("Новый год"), L("Зимние и праздничные песни подряд")],
+    love: ["love", L("О любви"), L("Песни о любви ко Дню святого Валентина")],
+    spooky: ["pumpkin", L("Хэллоуин"), L("Песни для Хэллоуина, от страшных до смешных")]};
   EQS = [["flat", L("Ровно")], ["bass", L("Больше баса")], ["voice", L("Голос")], ["soft", L("Мягко")], ["rock", L("Рок")], ["pop", L("Поп")], ["dance", L("Танцы")], ["classic", L("Классика")], ["own", L("Своё")]];
   POWER = [["auto", L("Сам")], ["min", L("Редко")], ["mid", L("Иногда")], ["max", L("Часто")]];
   THEME = [["dark", L("Тёмная")], ["light", L("Светлая")], ["auto", L("Как в системе")]];
   HOTS = [["logo", L("Фирменный")], ["#ffb84d", L("Янтарный")], ["#5fd6a8", L("Мятный")], ["#6db8ff", L("Голубой")], ["#ff8fb1", L("Розовый")], ["#b79cff", L("Сиреневый")]];
-  BLOCK = {wow: L("Удиви меня"), cont: L("Продолжить"), mixes: L("Миксы на сегодня"), who: L("Часто слушаешь"), recent: L("Недавно играло"), fresh: L("Новое для тебя"), pls: L("Твои плейлисты")};
+  BLOCK = {week: L("Подборка недели"), wow: L("Удиви меня"), cont: L("Продолжить"), mixes: L("Миксы на сегодня"), who: L("Часто слушаешь"), recent: L("Недавно играло"), fresh: L("Новое для тебя"), pls: L("Твои плейлисты")};
   DO = {toggle: L("Играть или пауза"), next: L("Следующая"), prev: L("Предыдущая"), wow: L("Удиви меня"), like: L("В любимое"), ban: L("Больше не включать")};
   NAV = [["home", L("Главная")], ["find", L("Поиск")], ["lib", L("Медиатека")], ["set", L("Настройки")]];
   SEC = {
   wow: ["dice", L("Сюрпризы"), () => `${L("Эксперименты:")} ${cfg.power === "auto" ? L("сам решает") : label(POWER, cfg.power).toLowerCase()}, ${cfg.rest ? `${L("повтор не раньше")} ${cfg.rest} ${L("дн.")}` : L("только новые песни")}`, () =>
     tasteView()
     + col(L("Как часто экспериментировать"), L("Обычно Offloop включает похожее на то, что тебе нравится, и лишь иногда пробует другой жанр. «Сам»: частоту подберёт по твоим реакциям. Первые песни всегда без экспериментов"), seg("power", POWER))
-    + flip("holidays", L("Праздничные сюрпризы"), L("Карточка на главной под Новый год, День влюблённых и Хэллоуин"))
+    + flip("holidays", L("Праздничные сюрпризы"), L("Кружок на главной под Новый год, День влюблённых и Хэллоуин"))
     + flip("noai", L("Не включать музыку ИИ"), L("По открытым спискам loved.music и Soul Over AI. Артисты, которых ты любишь, останутся"))
     + flip("open", L("Сразу показывать следующую"), L("Если сюрпризы не нужны"))
     + col(L("Повторять песни, которые уже играли"), L("Касается только сюрпризов. Сам ты можешь включить любую песню"), seg("rest", [[0, L("Никогда")], [1, L("Через день")], [3, L("3 дня")], [7, L("7 дней")], [30, L("30 дней")]]))
@@ -1127,7 +1149,7 @@ function eqView() {
 
 // ---------- отрисовка: меняем только те части, где что-то изменилось
 const small = matchMedia("(max-width:760px)"), light = matchMedia("(prefers-color-scheme:light)");
-const onNav = k => view.v === k || (k === "lib" && view.v === "pl") || (view.v === "mix" && k === view.mixFrom) ? "on" : "";
+const onNav = k => view.v === k || (k === "home" && view.v === "week") || (k === "lib" && view.v === "pl") || (view.v === "mix" && k === view.mixFrom) ? "on" : "";
 // Стрелка «Наверх» появляется, когда ушли от начала дальше, чем на экран
 function upView() {
   const m = $("main"), x = $(".totop"), r = m.getBoundingClientRect();
@@ -1289,14 +1311,14 @@ async function setItem(p, id) {
   if (!on && ctx?.p === p.id && at <= ctx.n) ctx.n--; // песни сдвинулись, место в очереди то же
 }
 // ---------- действия
-const refresh = () => api("GET", "fresh?lang=" + document.documentElement.lang).then(r => { fresh = know(r.tracks); render(); }).catch(() => {});
+const refresh = () => api("GET", "fresh?lang=" + document.documentElement.lang).then(r => { fresh = know(r.tracks); render(); return loadWeek(); }).catch(() => {});
 async function mark(kind, t, on) {
   const l = kind === "like" ? "liked" : "banned", other = kind === "like" ? "banned" : "liked";
   S[l] = S[l].filter(x => x.id !== t.id); if (on) { S[l].unshift(t); S[other] = S[other].filter(x => x.id !== t.id); }
   await api(on ? "PUT" : "DELETE", `marks/${kind}/${encodeURIComponent(t.id)}`);
 }
 const ACT = {
-  go(v) { view.to = null; setTimeout(() => $$(`nav [data-v="${v}"] .i`).forEach(pop)); view.v = v; view.full = false; view.sec = ""; rec = null; if (v === "find" && view.genre) { view.genre = ""; view.list = null; found.lists = []; } if (v === "find") loadStyles(); if (v === "lib" || v === "home") loadLibrary(); if (v === "lib") catchUp(); if (v === "set") loadTaste(); },
+  go(v) { view.to = null; setTimeout(() => $$(`nav [data-v="${v}"] .i`).forEach(pop)); view.v = v; view.full = false; view.sec = ""; rec = null; if (v === "find" && view.genre) { view.genre = ""; view.list = null; found.lists = []; } if (v === "find") loadStyles(); if (v === "lib" || v === "home") loadLibrary(); if (v === "home" && week?.day !== monday()) loadWeek(); if (v === "lib") catchUp(); if (v === "set") loadTaste(); },
   pl(v) { shutSong(); view.v = "pl"; view.p = +v; view.to = null; plMore = {id: null}; },
   clr(v) { const e = $(`[data-t=${v}]`); e.value = ""; e.dispatchEvent(new Event("input", {bubbles: true})); e.focus(); }, // курсор остаётся: можно сразу искать следующее
   sort() { const l = ["own", "name", "who", "new"]; view.sort = l[(l.indexOf(view.sort) + 1) % l.length]; },
@@ -1323,10 +1345,12 @@ const ACT = {
     view.v = "mix"; view.p = v; view.full = false;
     if (!made["mix-" + v] || made["mix-" + v].day !== new Date().toDateString()) loadMix(v);
   },
+  weekly() { view.v = "week"; view.full = false; }, unweek() { view.v = "home"; },
+  week() { return ctx?.p === week.id ? toggle() : ACT.plplay(`${week.id}:${weekFrom()}`); },
   unmix() { view.v = view.mixFrom; }, again: v => { loadMix(v, true); },
   keepmix: v => ACT.keep("mix-" + v),
   async keep(v) {
-    const x = made[v], name = (x.kind === "album" && x.artist ? `${x.artist}: ${x.name}` : x.name).slice(0, 80), r = await api("POST", "playlists", {name, tracks: x.tracks.map(t => t.id)});
+    const x = made[v], name = (x.kind === "album" && x.artist ? `${x.artist}: ${x.name}` : x.kind === "week" ? `${x.name}, ${new Date(v.slice(5) + "T12:00").toLocaleDateString(document.documentElement.lang, {day: "numeric", month: "long"})}` : x.name).slice(0, 80), r = await api("POST", "playlists", {name, tracks: x.tracks.map(t => t.id)});
     S.playlists.push({id: r.id, name, tracks: [...x.tracks]}); toast(L("Сохранено в плейлисты"));
   },
   resume(v) {
@@ -1548,7 +1572,7 @@ small.addEventListener("change", render); light.addEventListener("change", rende
     if (S.history[0]) cur = {track: S.history[0], heard: 0, play: null, by: S.history[0].by};
     if (cur && S.spot?.id === cur.track.id) lastPos = S.spot.at;
     if (!cfg.welcomed) view.step = 0;
-    render(); media(); phone?.ready?.();
+    render(); loadWeek(); media(); phone?.ready?.();
     if (desk) askWindow();
     google().then(watchGoogle).catch(() => {});
     setTimeout(opened, 1500);

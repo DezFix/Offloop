@@ -25,6 +25,7 @@ Streaming services tend to play the same songs in circles. Offloop starts with s
 - **Surprise me.** One button plays a song you haven't heard. The next one stays hidden until you peek.
 - **No repeats.** Played songs don't come back unless you play them yourself or change the setting.
 - **Discoveries.** Little-known artists close to your taste and recent songs.
+- **Weekly picks.** 30 new songs for your taste, refreshed every Monday.
 - **Mixes for the moment.** Study, road, workout, sleep, games, films and holidays. A good mix can be saved as a playlist.
 - **Song card.** Album, year, genre, similar artists and synced lyrics.
 - **Sound.** 10-band equalizer, the same loudness for every song, crossfade and a sleep timer.
