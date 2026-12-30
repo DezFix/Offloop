@@ -1,7 +1,8 @@
 import random
 
 from offloop.core import (
-    DAY, FAR, History, Play, Track, anchors, artist_names, choose_next, closeness, experiment_chance, learn, rest_days, resting, song_key,
+    DAY, FAR, History, Play, Track, anchors, artist_names, candidates, choose_next, closeness, experiment_chance, learn, parsed_names,
+    parsed_title, rest_days, resting, song_key,
 )
 
 NOW = 1_000_000_000.0
@@ -26,6 +27,16 @@ POOL = ROCK + JAZZ
 def test_same_song_in_other_versions():
     assert song_key(song(1, artist="A", title="Night (Remix)")) == song_key(song(2, artist="A", title="Night feat. X"))
     assert song_key(song(1, artist="A", title="Night")) != song_key(song(2, artist="B", title="Night"))
+
+
+def test_catalogue_is_parsed_once():
+    pool = [song(i, artist=f"Кино {i}, B{i}", title=f"Once {i} (Remix)") for i in range(50)]
+    first = candidates(pool, history(), 0, frozenset())
+    known = parsed_title.cache_info().misses, parsed_names.cache_info().misses
+    again = candidates([song(i, artist=t.artist, title=t.title) for i, t in enumerate(pool)], history(), 0, frozenset())
+    assert again == first and len(first[1]) == 50
+    assert (parsed_title.cache_info().misses, parsed_names.cache_info().misses) == known  # второй раз названия не разбираются
+    assert artist_names(pool[3]) == {"kino3", "b3"} and song_key(pool[3])[0] == "once 3"
 
 
 def test_rest():

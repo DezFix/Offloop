@@ -9,6 +9,7 @@ import math
 import random
 import re
 from dataclasses import dataclass, field
+from functools import cache
 
 DAY = 86400
 TOP = 8  # из скольких лучших песен выбираем случайную
@@ -92,18 +93,30 @@ LATIN = str.maketrans({
 })
 
 
-def artist_names(track: Track) -> set[str]:
+# При каждом выборе сравнивается весь каталог, это тысячи песен. Разбор текста дорогой, а результат не меняется: запоминаем.
+# Предел не нужен: разных названий не больше, чем песен в каталоге, а он и так читается целиком.
+@cache
+def parsed_names(artist: str) -> frozenset[str]:
+    return frozenset(re.sub(r"[\W_]+", "", name.lower().translate(LATIN)) or name for name in artist.split(", "))
+
+
+@cache
+def parsed_title(title: str) -> str:
+    low = title.lower()
+    short = re.sub(r"\(.*?\)|\[.*?\]", " ", low)
+    short = re.sub(r"\b(feat|ft|prod)\b.*", " ", short)
+    short = re.sub(r"\b(remix|live|remaster(ed)?|acoustic|instrumental|extended|edit|version|mix)\b", " ", short)
+    return re.sub(r"[\W_]+", " ", short).strip() or low.strip()
+
+
+def artist_names(track: Track) -> frozenset[str]:
     """Все артисты песни латиницей: «Кино» и KINO это одна группа, хотя страниц у неё две."""
-    return {re.sub(r"[\W_]+", "", name.lower().translate(LATIN)) or name for name in track.artist.split(", ")}
+    return parsed_names(track.artist)
 
 
 def song_key(track: Track) -> tuple[str, str]:
     """Одинаковый ключ у разных версий одной песни: (Remix), [Live], feat. и так далее."""
-    title = re.sub(r"\(.*?\)|\[.*?\]", " ", track.title.lower())
-    title = re.sub(r"\b(feat|ft|prod)\b.*", " ", title)
-    title = re.sub(r"\b(remix|live|remaster(ed)?|acoustic|instrumental|extended|edit|version|mix)\b", " ", title)
-    title = re.sub(r"[\W_]+", " ", title).strip()
-    return title or track.title.lower().strip(), track.who.lower()
+    return parsed_title(track.title), track.who.lower()
 
 
 # ---------- отдых песен

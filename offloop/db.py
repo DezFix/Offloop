@@ -324,13 +324,15 @@ class Store:
     def pool(self, genres_off: list[str] = ()) -> list[Track]:
         """Песни, которые можно предложить."""
         marks = ",".join("?" * len(genres_off))
-        rows = self.db.execute(
-            f"SELECT * FROM track WHERE broken=0 AND {OURS} AND id NOT IN (SELECT track FROM mark WHERE kind='ban') AND {ALLOWED} "
+        cursor = self.db.cursor()
+        cursor.row_factory = None  # песен тысячи: простые кортежи и только нужные поля заметно быстрее
+        rows = cursor.execute(
+            f"SELECT {','.join(CORE_FIELDS)} FROM track WHERE broken=0 AND {OURS} AND id NOT IN (SELECT track FROM mark WHERE kind='ban') AND {ALLOWED} "
             "AND (duration BETWEEN 60 AND 720 OR id IN (SELECT track FROM mark WHERE kind='like')) "  # вступления с альбомов сами не включаются
             f"AND id NOT IN {SEASONAL} AND id NOT IN {FOREIGN} AND id NOT IN {WORLDLY} AND (genre IS NULL OR genre NOT IN ({marks}))",
             tuple(genres_off),
         )
-        return [to_track(r) for r in rows]
+        return [Track(*r) for r in rows]
 
     # ---------- праздники
     def save_holiday(self, name: str, found: dict[str, tuple[dict, int]]) -> None:

@@ -182,6 +182,7 @@ def test_old_database_opens_and_hides_removed_source(tmp_path):
     assert [t["id"] for t in store.marked("like")] == ["yt:v1"] and store.links(["yt:v1"]) == {}
     store.save_tracks([parse(raw(2))])
     assert {t.id for t in store.pool()} == {"yt:v1", "yt:v2"}
+    assert all(t == store.core_track(t.id) for t in store.pool())  # все поля на своих местах
     assert store.track("audius:a")["title"] == "Old"  # ничего не удалено
     store.close()
 
